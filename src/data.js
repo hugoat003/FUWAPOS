@@ -15,23 +15,28 @@ const C = (id, name, icon, hue, station = "barra") => ({ id, name, icon, hue, st
    tablero del barista y "cocina" imprime comanda en la impresora de cocina.
    Ver src/lib/stations.js. */
 export const CATEGORIES = [
-  /* Los tonos van separados ~30° en la rueda de color. Con 12 categorías,
-     agruparlas por tipo (comida cálida / bebida fría) dejaba pares casi
-     idénticos —japonesas y burguers salían del mismo rosa— y en una tablet a
-     distancia de brazo eso hace tocar la categoría equivocada. Distinguirlas
-     pesa más que agruparlas: el destino de preparación ya lo dice `station`. */
+  /* Los 14 tonos van repartidos cada ~26° en la rueda de color. Agrupar por
+     tipo (comida cálida / bebida fría) dejaba pares casi idénticos —japonesas y
+     burguers salían del mismo rosa— y en una tablet a distancia de brazo eso
+     hace tocar la categoría equivocada. Distinguirlas pesa más que agruparlas:
+     el destino de preparación ya lo dice `station`.
+
+     Las dos de matcha son la excepción buscada: caen juntas en el verde (129 y
+     154) porque el mesero las piensa como una familia. */
   C("japonesas", "Japonesas", "🍱", 0, "cocina"),
-  C("burguers", "Burguers", "🍔", 30, "cocina"),
-  C("desayunos", "Desayunos", "🍳", 55, "cocina"),
-  C("brunch", "Brunch", "🥐", 85, "cocina"),
-  C("crepas", "Crepas y Waffles", "🧇", 115, "cocina"),
-  C("bowls", "Bowls", "🥣", 145, "cocina"),
-  C("postres", "Postres", "🍮", 330, "cocina"),
-  C("calientes", "Bebidas Calientes", "☕", 175, "barra"),
-  C("te", "Té e Infusiones", "🍵", 205, "barra"),
-  C("frias", "Bebidas Frías", "🧊", 235, "barra"),
-  C("einspanner", "Einspanner", "🥛", 265, "barra"),
-  C("frappes", "Frappés", "🥤", 295, "barra"),
+  C("burguers", "Burguers", "🍔", 26, "cocina"),
+  C("desayunos", "Desayunos", "🍳", 51, "cocina"),
+  C("brunch", "Brunch", "🥐", 77, "cocina"),
+  C("crepas", "Crepas y Waffles", "🧇", 103, "cocina"),
+  C("matcha_trad", "Matcha Tradicional", "🍵", 129, "barra"),
+  C("matcha_cer", "Matcha Ceremonial", "🌿", 154, "barra"),
+  C("bowls", "Bowls", "🥣", 180, "cocina"),
+  C("calientes", "Bebidas Calientes", "☕", 206, "barra"),
+  C("te", "Té e Infusiones", "🫖", 231, "barra"),
+  C("frias", "Bebidas Frías", "🧊", 257, "barra"),
+  C("einspanner", "Einspanner", "🥛", 283, "barra"),
+  C("frappes", "Frappés", "🥤", 309, "barra"),
+  C("postres", "Postres", "🍮", 334, "cocina"),
 ];
 
 // Áreas de mesas por defecto (editables desde la pantalla "Mesas").
@@ -349,6 +354,36 @@ export const PRODUCTS = [
   { id: 'p_brownie_twixie', cat: 'postres', name: 'Brownie Twixie', price: 20, desc: 'Con cobertura del día', icon: '🍫',
     sizes: null, mods: [], recipe: [] },
 
+  /* ═══ MENÚ DE MATCHA CEREMONIAL ═══
+     Carta aparte de la principal. Las frías van primero y las calientes
+     después, igual que impresa; el icono distingue unas de otras de un
+     vistazo. Los sellos de la carta (endulzado / sin azúcar añadida) van en
+     la descripción: son una característica del producto, no una opción. */
+  { id: 'p_cm_cold_latte', cat: 'matcha_cer', name: 'Cold Matcha Latte', price: 30, desc: 'Frío · matcha, leche y hielo · sin azúcar añadida', icon: '🧊',
+    sizes: null, mods: ['leche'], recipe: [] },
+  { id: 'p_cm_blueberry', cat: 'matcha_cer', name: 'Blueberry Matcha', price: 35, desc: 'Frío · salsa de mora, matcha y leche', icon: '🫐',
+    sizes: null, mods: ['leche', 'azucar'], recipe: [] },
+  { id: 'p_cm_cold_hojicha', cat: 'matcha_cer', name: 'Cold Hojicha Latte', price: 35, desc: 'Frío · matcha tostado y leche', icon: '🧊',
+    sizes: null, mods: ['leche', 'azucar'], recipe: [] },
+  { id: 'p_cm_cocomatcha', cat: 'matcha_cer', name: 'Cocomatcha', price: 35, desc: 'Frío · agua de coco y nube de matcha · endulzado', icon: '🥥',
+    sizes: null, mods: ['leche', 'azucar'], recipe: [] },
+  { id: 'p_cm_pinky_pro', cat: 'matcha_cer', name: 'Pinky Matcha Pro', price: 35, desc: 'Frío · jalea de fresa, leche y crema de matcha · endulzado', icon: '💗',
+    sizes: null, mods: ['leche', 'azucar'], recipe: [] },
+  { id: 'p_cm_chigo_pro', cat: 'matcha_cer', name: 'Chigo Matcha Pro', price: 35, desc: 'Frío · jalea de fresa, leche rosa y crema de matcha · endulzado', icon: '🌸',
+    sizes: null, mods: ['leche', 'azucar'], recipe: [] },
+  { id: 'p_cm_lotus', cat: 'matcha_cer', name: 'Matcha Lotus', price: 35, desc: 'Frío · leche y crema de matcha con vainilla · endulzado', icon: '🪷',
+    sizes: null, mods: ['leche', 'azucar'], recipe: [] },
+  { id: 'p_cm_usucha', cat: 'matcha_cer', name: 'Usucha', price: 25, desc: 'Caliente · matcha con agua. El clásico japonés · sin azúcar añadida', icon: '🍵',
+    sizes: null, mods: [], recipe: [] },
+  { id: 'p_cm_latte_pro', cat: 'matcha_cer', name: 'Matcha Latte Pro', price: 30, desc: 'Caliente · leche y matcha · sin azúcar añadida', icon: '☕',
+    sizes: null, mods: ['leche'], recipe: [] },
+  { id: 'p_cm_fuwa_sweet', cat: 'matcha_cer', name: 'Fuwa Sweet Matcha', price: 30, desc: 'Caliente · leche condensada, leche y matcha · endulzado', icon: '🍯',
+    sizes: null, mods: ['leche', 'azucar'], recipe: [] },
+  { id: 'p_cm_hojicha', cat: 'matcha_cer', name: 'Hojicha Latte', price: 30, desc: 'Caliente · matcha tostado y leche · sin azúcar añadida', icon: '☕',
+    sizes: null, mods: ['leche'], recipe: [] },
+  { id: 'p_cm_moca_hojicha', cat: 'matcha_cer', name: 'Moca Hojicha Latte', price: 30, desc: 'Caliente · chocolate oscuro y matcha tostado · endulzado', icon: '🍫',
+    sizes: null, mods: ['leche', 'azucar'], recipe: [] },
+
   // ═══ BEBIDAS CALIENTES ═══
   { id: 'p_americano', cat: 'calientes', name: 'Americano', price: 18, desc: '', icon: '☕',
     sizes: oz([8, 18], [12, 20], [13, 25]), mods: ['azucar'], recipe: [] },
@@ -382,7 +417,7 @@ export const PRODUCTS = [
     sizes: oz([8, 23], [12, 25]), mods: ['con_leche'], recipe: [] },
   { id: 'p_taro_cal', cat: 'calientes', name: 'Taro', price: 33, desc: '12 onz', icon: '💜',
     sizes: null, mods: ['leche', 'azucar'], recipe: [] },
-  { id: 'p_matcha_trad', cat: 'calientes', name: 'Matcha', price: 35, desc: 'Tradicional sabor · 12 onz', icon: '🍵',
+  { id: 'p_matcha_trad', cat: 'matcha_trad', name: 'Matcha', price: 35, desc: 'Tradicional sabor · 12 onz', icon: '🍵',
     sizes: null, mods: ['leche', 'azucar'], recipe: [] },
   { id: 'p_matcha_pro', cat: 'calientes', name: 'Matcha Pro', price: 38, desc: 'Grado ceremonial desde Japón', icon: '🍵',
     sizes: oz([12, 38], [13, 42]), mods: ['leche', 'azucar'], recipe: [] },
@@ -410,7 +445,7 @@ export const PRODUCTS = [
     sizes: oz([12, 27], [16, 32]), mods: ['sabor_chai', 'leche'], recipe: [] },
   { id: 'p_iced_taro', cat: 'frias', name: 'Iced Taro', price: 30, desc: '', icon: '💜',
     sizes: oz([12, 30], [16, 35]), mods: ['leche'], recipe: [] },
-  { id: 'p_iced_matcha', cat: 'frias', name: 'Iced Matcha', price: 32, desc: '', icon: '🍵',
+  { id: 'p_iced_matcha', cat: 'matcha_trad', name: 'Iced Matcha', price: 32, desc: '', icon: '🍵',
     sizes: oz([12, 32], [16, 35]), mods: ['leche'], recipe: [] },
   { id: 'p_carajillo', cat: 'frias', name: 'Carajillo', price: 40, desc: 'Espresso con licor 43', icon: '🥃',
     sizes: null, mods: [], recipe: [] },
