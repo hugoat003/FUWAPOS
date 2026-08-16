@@ -156,9 +156,36 @@ export function createPrinterService({ db, intervalMs = 4000 }) {
     if (t.error) console.warn(`[impresora] ${n}: ${t.error}`);
     else console.log(`[impresora] ${n}: ${t.kind === "off" ? "desactivada" : t.kind}`);
   }
+  const subred = revisarSubred();
+  if (subred) console.warn("[impresora] OJO: " + subred);
 
   let corriendo = false;
   let timer = null;
+
+  /* Aviso de subred equivocada.
+
+     El equipo se prueba en una red y se instala en otra: la oficina es
+     192.168.1.x y el local 192.168.0.x. Si el .env quedó con la IP del otro
+     sitio, la impresora nunca responde y el síntoma —"no salen las comandas"—
+     no señala al archivo de configuración por ningún lado.
+
+     Aquí se compara la subred /24 de la impresora contra las de este equipo y
+     se dice al arrancar, no cuando alguien esté esperando un pedido. */
+  function revisarSubred() {
+    const t = targets.cocina;
+    if (!t || t.kind !== "tcp") return null;
+    const mias = [];
+    for (const addrs of Object.values(os.networkInterfaces())) {
+      for (const a of addrs || []) {
+        if (a.family === "IPv4" && !a.internal) mias.push(a.address);
+      }
+    }
+    if (!mias.length) return null;
+    const red = (ip) => ip.split(".").slice(0, 3).join(".");
+    if (mias.some((m) => red(m) === red(t.host))) return null;
+    return `la impresora de cocina (${t.host}) está en otra red que este equipo (${mias.join(", ")}). ` +
+      `Revisa PRINTER_COCINA en el .env: ¿es la plantilla del sitio correcto?`;
+  }
 
   async function tick() {
     if (corriendo) return; // un ciclo lento no debe solaparse con el siguiente

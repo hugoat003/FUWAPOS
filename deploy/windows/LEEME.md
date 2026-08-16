@@ -54,6 +54,49 @@ BACKUP_COPIA=C:\Users\Caja\Mi unidad\Respaldos FUWA
 `localhost` y **ninguna tablet puede conectarse**, aunque en la caja todo se vea
 perfecto. Es el fallo más confuso de todo el montaje.
 
+## Cambiar de sitio (oficina ⇄ local)
+
+El equipo se prueba en una red y se instala en otra. Lo único que cambia es una
+línea, pero equivocarse deja el sistema mudo sin decir por qué. El procedimiento
+completo:
+
+| | Oficina | Local |
+|---|---|---|
+| Red | 192.168.1.0/24 | 192.168.0.0/24 |
+| Router | 192.168.1.1 | 192.168.0.1 |
+| Mini PC | **DHCP** (no fijar) | 192.168.0.200 |
+| Impresora cocina | 192.168.1.201 | 192.168.0.201 |
+| Plantilla | `env-oficina.example` | `env-local.example` |
+
+**No le pongas IP estática a la mini PC mientras pruebas.** Si le fijas
+192.168.1.200 aquí y la llevas al local (192.168.0.x), el equipo queda aislado:
+una estática de otro segmento no alcanza al router. No falla la app — falla la
+red, y eso se diagnostica mal porque parece que el POS se rompió. Para probar no
+hace falta IP fija: el servidor escucha en todas las interfaces y al arrancar
+dice él mismo dónde lo ven las tablets.
+
+El día del montaje, en la mini PC:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\windows\detener.ps1
+copy deploy\env-local.example .env
+Start-ScheduledTask -TaskName "FUWA POS"
+```
+
+Y en la impresora de cocina, cambiar su IP a 192.168.0.201.
+
+Las plantillas de `deploy\` **no se renombran ni se borran**: son moldes. El
+archivo que el sistema lee es siempre `.env` en la raíz; copiar encima de él es
+lo que cambia de sitio, y tener las tres permite volver atrás sin reescribir
+nada.
+
+Si te equivocas de plantilla, el servidor lo dice al arrancar:
+
+```
+[impresora] OJO: la impresora de cocina (192.168.0.201) está en otra red que
+este equipo (192.168.1.14). Revisa PRINTER_COCINA en el .env
+```
+
 ## 3. Impresora de caja (USB)
 
 1. Instalarla con el driver **"Generic / Text Only"** — con el driver propio de
