@@ -20,13 +20,31 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\instalar.ps1
 Instala dependencias, compila la app, crea el `.env`, abre el puerto en el
 firewall y registra el arranque automático.
 
-## 2. Editar el `.env`
+## 2. El `.env`
 
-Se creó a partir de `.env.example`. Los tres valores que importan:
+Hay dos configuraciones listas para copiar, según dónde se esté probando:
+
+```powershell
+copy deploy\env-local.example .env     # el local: impresoras reales, Drive
+copy deploy\env-prueba.example .env    # oficina o casa: sin hardware
+```
+
+**`env-local.example`** ya trae los datos medidos en la red del local:
+impresora de caja `Receipt` por USB, cocina en `192.168.0.201:9100` y el
+respaldo a la carpeta de Drive. Solo hay que ajustar el nombre de usuario de
+Windows en la ruta del respaldo.
+
+**`env-prueba.example`** no menciona ninguna IP a propósito: funciona igual en
+cualquier red. Las impresoras escriben a `server\data\tickets\` como texto
+legible, así se revisa el formato exacto de comandas y tickets sin tener el
+hardware conectado, y una tablet en la misma WiFi entra normalmente.
+
+`instalar.ps1` crea un `.env` genérico si no existe; copiar uno de estos dos lo
+reemplaza. Los tres valores que importan:
 
 ```ini
-PRINTER_CAJA=windows://RPT009               # nombre del recurso compartido
-PRINTER_COCINA=tcp://192.168.1.50:9100      # IP fija de la de cocina
+PRINTER_CAJA=windows://Receipt              # nombre del recurso compartido
+PRINTER_COCINA=tcp://192.168.0.201:9100     # IP fija de la de cocina
 BACKUP_COPIA=C:\Users\Caja\Mi unidad\Respaldos FUWA
 ```
 
@@ -40,7 +58,7 @@ perfecto. Es el fallo más confuso de todo el montaje.
 
 1. Instalarla con el driver **"Generic / Text Only"** — con el driver propio de
    3nstar, el spooler intenta rasterizar los comandos ESC/POS y salen jeroglíficos.
-2. Propiedades → Compartir → nombre `RPT009` (el mismo del `.env`).
+2. Propiedades → Compartir → nombre `Receipt` (el mismo del `.env`).
 
 ## 4. Inicio de sesión automático (opcional)
 
