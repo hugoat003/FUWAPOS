@@ -75,6 +75,19 @@ red, y eso se diagnostica mal porque parece que el POS se rompió. Para probar n
 hace falta IP fija: el servidor escucha en todas las interfaces y al arrancar
 dice él mismo dónde lo ven las tablets.
 
+**Qué se puede adelantar y qué no.** El `.env` es un archivo de texto: se puede
+cambiar en cualquier momento y desde cualquier sitio. Lo único que obliga a estar
+en el local son las IP de los dos aparatos.
+
+| | Se puede adelantar | Por qué |
+|---|---|---|
+| Cambiar el `.env` | **Sí** | Es texto; solo hay que reiniciar para que lo lea |
+| IP de la impresora | Sí, pero deja de imprimir aquí | Apunta a una red que no existe en la oficina |
+| IP fija de la mini PC | **No** | Una estática de otro segmento la deja sin red |
+
+Si adelantas el `.env`, en la oficina verás el aviso de subred y las comandas se
+quedarán en cola. No se pierde ninguna: salen solas al llegar al local.
+
 El día del montaje, en la mini PC (conectada ya a la wifi del local — la mini
 PC entra por WiFi, con IP fija 192.168.0.200):
 
@@ -91,6 +104,10 @@ del local**, por la misma razón de siempre: una IP fija solo es válida dentro
 de la red para la que se configuró. Ponerla antes, en la oficina, dejaría la
 mini PC sin wifi ahí mismo.
 
+`detener` y `Start-ScheduledTask` están porque el servidor lee el `.env` **una
+sola vez, al arrancar**: cambiar el archivo con el sistema corriendo no hace
+nada hasta reiniciarlo. Reiniciar la mini PC consigue lo mismo.
+
 Y en la impresora de cocina, cambiar su IP a 192.168.0.201.
 
 Las plantillas de `deploy\` **no se renombran ni se borran**: son moldes. El
@@ -105,11 +122,57 @@ Si te equivocas de plantilla, el servidor lo dice al arrancar:
 este equipo (192.168.1.14). Revisa PRINTER_COCINA en el .env
 ```
 
-## 3. Impresora de caja (USB)
+## 3. Las impresoras
 
-1. Instalarla con el driver **"Generic / Text Only"** — con el driver propio de
-   3nstar, el spooler intenta rasterizar los comandos ESC/POS y salen jeroglíficos.
-2. Propiedades → Compartir → nombre `Receipt` (el mismo del `.env`).
+Las dos son el mismo modelo pero se instalan **de forma completamente distinta**.
+
+### Cocina (red) — no se instala nada
+
+Windows no necesita saber que existe. El servidor le manda los bytes ESC/POS
+directo al puerto 9100 por TCP, sin driver, sin cola de impresión, sin agregarla
+en el panel de control. Lo único que hay que hacer es **darle su IP fija a la
+impresora** (desde su propia configuración) y ponerla en `PRINTER_COCINA`.
+
+Si aparece en «Impresoras y escáneres», da igual: el sistema no la usa por ahí.
+
+### Caja (USB) — sí se instala, y el driver importa
+
+El ticket del cliente sale por el recurso compartido de Windows
+(`\\localhost\Receipt`), así que la impresora tiene que estar instalada y
+compartida.
+
+**1. Instalarla con el driver correcto**
+
+*Configuración → Bluetooth y dispositivos → Impresoras y escáneres → Agregar
+dispositivo.* Si no la detecta: *Agregar manualmente → Agregar impresora local →
+puerto USB001 → Fabricante: **Genérico** → Impresora: **Generic / Text Only***.
+
+⚠ **No uses el driver de 3nstar.** El driver propio trata la impresora como un
+dispositivo gráfico y rasteriza lo que recibe; nuestros comandos ESC/POS son
+bytes de control, así que salen jeroglíficos o no sale nada. «Generic / Text
+Only» pasa los bytes tal cual, que es justo lo que hace falta.
+
+Si Windows ya instaló el driver de 3nstar solo: *clic derecho → Propiedades de
+impresora → Avanzadas → Nuevo controlador → Genérico → Generic / Text Only*.
+
+**2. Compartirla**
+
+*Propiedades de impresora → Compartir → marcar «Compartir esta impresora» →
+Nombre del recurso compartido: `Receipt`* (el mismo que está en el `.env`).
+
+**3. Habilitar el uso compartido — en Windows 11 no viene activo**
+
+Sin estos dos, el recurso `\\localhost\Receipt` no existe aunque la impresora
+diga «Compartida»:
+
+- *Red e Internet → (tu red) → Propiedades* → tipo de red **Privada**
+- *Red e Internet → Configuración de red avanzada → Configuración de uso
+  compartido avanzado* → activar **«Uso compartido de archivos e impresoras»**
+
+**4. Comprobar**
+
+*Ajustes → Impresoras → Probar caja* en la app. Usa exactamente el mismo camino
+que un ticket real, así que si sale la página de prueba, sale todo.
 
 ## 4. Inicio de sesión automático (opcional)
 
