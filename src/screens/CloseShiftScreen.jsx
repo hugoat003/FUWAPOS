@@ -10,7 +10,7 @@
 import { useState } from "react";
 import { Btn } from "../components/ui.jsx";
 import { Icon } from "../components/Icon.jsx";
-import { money, cashFromOrders, cardFromOrders, cashMovesFromExpenses, courtesyFromOrders, esCortesia } from "../lib/format.js";
+import { money, cashFromOrders, cardFromOrders, cashMovesFromExpenses, courtesyFromOrders, peyaFromOrders, esSinCobro } from "../lib/format.js";
 
 function Row({ label, value, strong, tone }) {
   return (
@@ -49,10 +49,11 @@ export function CloseShiftScreen({ shiftOpen, openingCash, orders, expenses, onC
     );
   }
 
-  const validOrders = orders.filter((o) => !o.voided && !esCortesia(o.payment));
+  const validOrders = orders.filter((o) => !o.voided && !esSinCobro(o.payment));
   const cashSales = cashFromOrders(orders);
   const cardSales = cardFromOrders(orders);
   const cortesias = courtesyFromOrders(orders);
+  const peya = peyaFromOrders(orders);
   const { cashExpenses, cashIn } = cashMovesFromExpenses(expenses);
   const expected = openingCash + cashSales + cashIn - cashExpenses;
   const diff = (parseFloat(counted) || 0) - expected;
@@ -119,6 +120,22 @@ export function CloseShiftScreen({ shiftOpen, openingCash, orders, expenses, onC
             <Row label="Costo en ingredientes" value={money(cortesias.cost)} strong />
             <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 6, lineHeight: 1.45 }}>
               No mueven la caja. El inventario ya se descontó y el costo cuenta en la ganancia neta.
+            </div>
+          </div>
+        )}
+
+        {/* PEYA: los cobra PedidosYa, no entran al arqueo. Se muestran para que
+            quien cierra sepa cuántos pedidos de la plataforma salieron. */}
+        {peya.count > 0 && (
+          <div style={{ background: "#fff", border: "2px solid var(--line)", borderRadius: "var(--r)", padding: "16px 22px", marginTop: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+              <Icon name="bag" size={17} color="var(--muted)" />
+              <span style={{ ...labelStyle, marginBottom: 0 }}>Pedidos PEYA</span>
+            </div>
+            <Row label={`${peya.count} ${peya.count === 1 ? "pedido" : "pedidos"} de PedidosYa`} value={money(peya.value) + " en carta"} />
+            <Row label="Costo en ingredientes" value={money(peya.cost)} strong />
+            <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 6, lineHeight: 1.45 }}>
+              Los cobra PedidosYa: no entran en el efectivo esperado. El inventario ya se descontó.
             </div>
           </div>
         )}

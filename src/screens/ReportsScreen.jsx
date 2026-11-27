@@ -85,7 +85,7 @@ export function ReportsScreen({ orders, expenses = [], shiftHistory = [], menu =
   }, [fromStr, toStr, orders, expenses, shiftHistory, menu, mods, ingredients]);
 
   const periodLabel = PRESETS.find((p) => p.id === preset).label;
-  const empty = !rangeOk || (kpis.count === 0 && kpis.voided === 0 && shifts.length === 0 && !kpis.courtesy?.count);
+  const empty = !rangeOk || (kpis.count === 0 && kpis.voided === 0 && shifts.length === 0 && !kpis.courtesy?.count && !kpis.peya?.count);
 
   // jsPDF se carga bajo demanda (import dinámico) para no engordar el bundle inicial.
   async function onDownload() {
@@ -169,6 +169,9 @@ export function ReportsScreen({ orders, expenses = [], shiftHistory = [], menu =
                 ganancia neta, donde se ve como parte del costo. */}
             {kpis.courtesy?.count > 0 && (
               <Kpi icon="users" label={`Cortesías · ${money(kpis.courtesy.value)} en carta`} value={money(kpis.courtesy.cost)} />
+            )}
+            {kpis.peya?.count > 0 && (
+              <Kpi icon="bag" label={`PEYA · ${kpis.peya.count} pedidos · ${money(kpis.peya.value)} en carta`} value={money(kpis.peya.cost)} />
             )}
           </div>
 

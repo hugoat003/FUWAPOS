@@ -1,7 +1,7 @@
 /* FUWA POS — historial: órdenes del turno actual + turnos anteriores archivados. */
 import { useState } from "react";
 import { Icon } from "../components/Icon.jsx";
-import { money, lineTotal, methodLabel, esCortesia } from "../lib/format.js";
+import { money, lineTotal, methodLabel, esCortesia, esPeya, PEYA_COLOR } from "../lib/format.js";
 
 function payLabel(p) {
   if (p.split) return "Mixto";
@@ -16,7 +16,7 @@ function OrderRow({ order: o, isOpen, onToggle, onVoid, onReprint }) {
         style={{ width: "100%", display: "flex", alignItems: "center", gap: 16, padding: "16px 20px", background: "none", border: "none", cursor: "pointer", textAlign: "left", fontFamily: "var(--ui)" }}
       >
         <div style={{ width: 46, height: 46, borderRadius: 12, background: "var(--cream)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--navy)", flexShrink: 0 }}>
-          <Icon name={o.payment.split || esCortesia(o.payment) ? "users" : o.payment.method === "efectivo" ? "cash" : "card"} size={22} />
+          <Icon name={esPeya(o.payment) ? "bag" : o.payment.split || esCortesia(o.payment) ? "users" : o.payment.method === "efectivo" ? "cash" : "card"} size={22} />
         </div>
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 800, fontSize: 16, color: "var(--ink)", textDecoration: o.voided ? "line-through" : "none" }}>
@@ -34,7 +34,12 @@ function OrderRow({ order: o, isOpen, onToggle, onVoid, onReprint }) {
         </div>
         {/* Una cortesía cobró cero; enseñar "Q0.00" en la columna de importes la
             hace indistinguible de un error. Lo que la describe es lo que valía. */}
-        {esCortesia(o.payment) ? (
+        {esPeya(o.payment) ? (
+          <div style={{ textAlign: "right" }}>
+            <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 15, color: PEYA_COLOR }}>PEYA{o.payment.peya?.ref ? " · " + o.payment.peya.ref : ""}</div>
+            <div style={{ fontSize: 12.5, color: "var(--muted)", fontWeight: 700 }}>{money(o.payment.peya?.value || 0)} en carta</div>
+          </div>
+        ) : esCortesia(o.payment) ? (
           <div style={{ textAlign: "right" }}>
             <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 15, color: "oklch(0.45 0.14 300)" }}>Cortesía</div>
             <div style={{ fontSize: 12.5, color: "var(--muted)", fontWeight: 700 }}>{money(o.payment.courtesy?.value || 0)} en carta</div>
@@ -70,7 +75,13 @@ function OrderRow({ order: o, isOpen, onToggle, onVoid, onReprint }) {
           })}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 10, fontSize: 14, color: "var(--muted)", gap: 12, flexWrap: "wrap" }}>
             <span>
-              {esCortesia(o.payment) ? (
+              {esPeya(o.payment) ? (
+                <>
+                  Pedido de <b style={{ color: PEYA_COLOR }}>PedidosYa</b>
+                  {o.payment.peya?.ref ? <> · pedido <b>{o.payment.peya.ref}</b></> : " · sin número de pedido"} · costó {money(o.payment.peya?.cost || 0)} en
+                  ingredientes · no entra en la caja
+                </>
+              ) : esCortesia(o.payment) ? (
                 <>
                   Cortesía al personal: <b style={{ color: "oklch(0.45 0.14 300)" }}>{o.payment.courtesy?.note || "sin nota"}</b> · costó{" "}
                   {money(o.payment.courtesy?.cost || 0)} en ingredientes
@@ -85,7 +96,7 @@ function OrderRow({ order: o, isOpen, onToggle, onVoid, onReprint }) {
               {o.payment.tip > 0 && <span> · Propina {money(o.payment.tip)}</span>}
             </span>
             <div style={{ display: "flex", gap: 8 }}>
-              {onReprint && (
+              {onReprint && !esPeya(o.payment) && (
                 <button
                   onClick={(e) => {
                     e.stopPropagation();

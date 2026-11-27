@@ -6,7 +6,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { Btn } from "../components/ui.jsx";
-import { money, lineTotal, CORTESIA } from "../lib/format.js";
+import { money, lineTotal, CORTESIA, PEYA, PEYA_COLOR } from "../lib/format.js";
 import { orderCost, byId } from "../lib/profit.js";
 
 function SectionLabel({ children }) {
@@ -21,13 +21,18 @@ function Row({ label, value, strong }) {
   );
 }
 
-function MethodPicker({ value, onChange, compact }) {
+/* PEYA va como tercer botón junto a Efectivo y Tarjeta (no en la pantalla de la
+   orden, para no saturar la tablet): es el momento en que el cajero sabe que el
+   pedido vino de PedidosYa. Solo en el cobro de una cuenta, no en el dividido. */
+function MethodPicker({ value, onChange, compact, peya }) {
+  const opciones = [
+    { id: "efectivo", icon: "cash", label: "Efectivo" },
+    { id: "tarjeta", icon: "card", label: "Tarjeta" },
+    ...(peya ? [{ id: PEYA, icon: "bag", label: "PEYA", color: PEYA_COLOR }] : []),
+  ];
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: compact ? 8 : 14 }}>
-      {[
-        { id: "efectivo", icon: "cash", label: "Efectivo" },
-        { id: "tarjeta", icon: "card", label: "Tarjeta" },
-      ].map((m) => (
+    <div style={{ display: "grid", gridTemplateColumns: `repeat(${opciones.length}, 1fr)`, gap: compact ? 8 : 14 }}>
+      {opciones.map((m) => (
         <button
           key={m.id}
           onClick={() => onChange(m.id)}
@@ -36,9 +41,9 @@ function MethodPicker({ value, onChange, compact }) {
             borderRadius: compact ? 12 : "var(--r)",
             cursor: "pointer",
             fontFamily: "var(--ui)",
-            border: "2.5px solid " + (value === m.id ? "var(--primary)" : "var(--line)"),
-            background: value === m.id ? "var(--primary-soft)" : "#fff",
-            color: value === m.id ? "var(--primary)" : "var(--ink)",
+            border: "2.5px solid " + (value === m.id ? m.color || "var(--primary)" : "var(--line)"),
+            background: value === m.id ? (m.color ? "#FDE7EF" : "var(--primary-soft)") : "#fff",
+            color: value === m.id ? m.color || "var(--primary)" : m.color || "var(--ink)",
             display: "flex",
             flexDirection: compact ? "row" : "column",
             alignItems: "center",
@@ -109,12 +114,17 @@ function SinglePay({ cart, subtotal, tipEnabled, costInfo, onConfirm }) {
   const [tipPct, setTipPct] = useState(0);
   const [received, setReceived] = useState("");
   const [note, setNote] = useState("");
+  const [peyaRef, setPeyaRef] = useState("");
 
+  const peya = method === PEYA;
+  // PEYA comparte con la cortesía todo lo de "no es dinero de la caja": sin
+  // propina, sin efectivo recibido y con importe cero.
   const cortesia = method === CORTESIA;
+  const sinCobro = cortesia || peya;
   // En una cortesía no hay propina que repartir ni total que cobrar: el importe
   // es cero y el único número que queda vivo es lo que costaron los insumos.
-  const tipAmt = cortesia ? 0 : Math.round(subtotal * tipPct) / 100;
-  const total = cortesia ? 0 : subtotal + tipAmt;
+  const tipAmt = sinCobro ? 0 : Math.round(subtotal * tipPct) / 100;
+  const total = sinCobro ? 0 : subtotal + tipAmt;
   const recNum = parseFloat(received) || 0;
   const change = recNum - total;
 
@@ -123,12 +133,27 @@ function SinglePay({ cart, subtotal, tipEnabled, costInfo, onConfirm }) {
      entró y nadie a quién preguntarle. Tres letras es un piso bajo, pero
      descarta el enter en blanco. */
   const notaOk = note.trim().length >= 3;
-  const canCash = cortesia ? notaOk : method === "efectivo" ? recNum >= total : true;
+  const canCash = peya ? true : cortesia ? notaOk : method === "efectivo" ? recNum >= total : true;
 
   const quick = [total, Math.ceil(total / 50) * 50, Math.ceil(total / 100) * 100, Math.ceil(total / 100) * 100 + 100];
   const quickUniq = [...new Set(quick.map((q) => Math.round(q * 100) / 100))];
 
   function confirm() {
+    if (peya) {
+      // Como en la cortesía, el servidor recalcula valor y costo con sus líneas.
+      onConfirm({
+        split: false,
+        method: PEYA,
+        tip: 0,
+        tipPct: 0,
+        subtotal: 0,
+        total: 0,
+        received: 0,
+        change: 0,
+        peya: { ref: peyaRef.trim(), value: subtotal, cost: costInfo.cost, sinReceta: costInfo.sinReceta },
+      });
+      return;
+    }
     if (cortesia) {
       /* Los ceros y el costo los vuelve a calcular el servidor sobre sus propias
          líneas (server/db.js, stampCourtesy). Se mandan igual para que la orden
@@ -163,9 +188,28 @@ function SinglePay({ cart, subtotal, tipEnabled, costInfo, onConfirm }) {
       <div style={{ padding: "0 32px 26px", overflowY: "auto", minHeight: 0 }}>
         <SectionLabel>Método de pago</SectionLabel>
         <div style={{ marginBottom: 28 }}>
-          <MethodPicker value={method} onChange={setMethod} />
+          <MethodPicker value={method} onChange={setMethod} peya />
           <CourtesyOption active={cortesia} onClick={() => setMethod(cortesia ? "efectivo" : CORTESIA)} />
         </div>
+
+        {peya && (
+          <>
+            <SectionLabel>
+              Número de pedido de PedidosYa <span style={{ fontWeight: 600, textTransform: "none", letterSpacing: 0 }}>(opcional)</span>
+            </SectionLabel>
+            <input
+              value={peyaRef}
+              onChange={(e) => setPeyaRef(e.target.value.replace(/[^0-9A-Za-z-]/g, "").slice(0, 30))}
+              inputMode="numeric"
+              placeholder="Ej. 48213977"
+              autoFocus
+              style={{ width: "100%", padding: "14px 18px", border: "2px solid var(--line)", borderRadius: 14, fontFamily: "var(--display)", fontSize: 20, fontWeight: 800, color: "var(--navy)", outline: "none", boxSizing: "border-box" }}
+            />
+            <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 8, lineHeight: 1.45, marginBottom: 28 }}>
+              Sale en la comanda y en el historial. El pedido descuenta inventario, no entra en la caja y no imprime ticket.
+            </div>
+          </>
+        )}
 
         {cortesia && (
           <>
@@ -183,7 +227,7 @@ function SinglePay({ cart, subtotal, tipEnabled, costInfo, onConfirm }) {
           </>
         )}
 
-        {tipEnabled && !cortesia && (
+        {tipEnabled && !sinCobro && (
           <>
             <SectionLabel>
               Propina <span style={{ fontWeight: 600, textTransform: "none", letterSpacing: 0 }}>(opcional)</span>
@@ -270,7 +314,18 @@ function SinglePay({ cart, subtotal, tipEnabled, costInfo, onConfirm }) {
               dice nada. El que importa es lo que costaron los ingredientes, que
               es lo único que esta orden le quita al negocio. El precio de carta
               va arriba, en pequeño, como referencia de lo que se regaló. */}
-          {cortesia ? (
+          {peya ? (
+            <>
+              <Row label="Valor en carta" value={money(subtotal)} />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: "10px 0 6px", paddingTop: 12, borderTop: "2px solid var(--line)" }}>
+                <span style={{ fontWeight: 800, fontSize: 17, color: PEYA_COLOR }}>Pedido PEYA</span>
+                <span style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 22, color: PEYA_COLOR }}>{peyaRef ? "#" + peyaRef : ""}</span>
+              </div>
+              <div style={{ fontSize: 12.5, color: "var(--muted)", lineHeight: 1.45, marginBottom: 16 }}>
+                Lo cobra PedidosYa: no entra en la caja ni en las ventas. Se descuenta del inventario.
+              </div>
+            </>
+          ) : cortesia ? (
             <>
               <Row label="Valor en carta" value={money(subtotal)} />
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: "10px 0 6px", paddingTop: 12, borderTop: "2px solid var(--line)" }}>
@@ -305,7 +360,7 @@ function SinglePay({ cart, subtotal, tipEnabled, costInfo, onConfirm }) {
             </div>
           )}
           <Btn kind="primary" size="lg" full disabled={!canCash} onClick={confirm} icon="check">
-            {cortesia ? "Registrar cortesía" : method === "efectivo" ? "Confirmar pago" : "Cobrar con tarjeta"}
+            {peya ? "Registrar pedido PEYA" : cortesia ? "Registrar cortesía" : method === "efectivo" ? "Confirmar pago" : "Cobrar con tarjeta"}
           </Btn>
         </div>
       </div>

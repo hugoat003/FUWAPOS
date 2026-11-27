@@ -11,6 +11,7 @@
 
    No hay diálogo de confirmación a propósito: en barra ocupada un modal por
    comanda estorba más de lo que protege. El seguro es poder deshacer. */
+import { esPeya, PEYA_COLOR } from "../lib/format.js";
 import { useEffect, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { Mascot } from "../components/Mascot.jsx";
@@ -55,7 +56,16 @@ function Ticket({ order, ahora, onAvanzar, onRetroceder }) {
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px", background: listo ? "var(--primary-soft)" : "var(--cream)" }}>
         <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 22, color: "var(--navy)" }}>#{order.number}</div>
         <div style={{ flex: 1, fontSize: 12.5, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: 0.5 }}>
-          {order.orderType === "Aquí" ? "Para aquí" : "Para llevar"}
+          {esPeya(order.payment) ? (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
+              <span style={{ background: PEYA_COLOR, color: "#fff", padding: "3px 10px", borderRadius: 999, fontSize: 13, letterSpacing: 1 }}>PEYA</span>
+              {order.payment.peya?.ref && <span style={{ color: PEYA_COLOR, letterSpacing: 0 }}>{order.payment.peya.ref}</span>}
+            </span>
+          ) : order.orderType === "Aquí" ? (
+            "Para aquí"
+          ) : (
+            "Para llevar"
+          )}
         </div>
         <div style={{ display: "flex", alignItems: "center", gap: 5, fontWeight: 800, fontSize: 13.5, color: colorEspera(min) }}>
           <Icon name="clock" size={15} />

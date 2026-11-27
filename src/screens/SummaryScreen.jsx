@@ -4,7 +4,7 @@ import { Icon } from "../components/Icon.jsx";
 import { Mascot } from "../components/Mascot.jsx";
 import { Kpi, DashCard } from "../components/ui.jsx";
 import { ProfitCard } from "../components/ProfitCard.jsx";
-import { money, fmtHour, lineTotal, esCortesia, courtesyFromOrders } from "../lib/format.js";
+import { money, fmtHour, lineTotal, esSinCobro, courtesyFromOrders, peyaFromOrders } from "../lib/format.js";
 import { computeProfit } from "../lib/profit.js";
 
 // Períodos disponibles para el reporte.
@@ -151,7 +151,7 @@ export function SummaryScreen({ orders, expenses = [], cats, shiftHistory = [], 
        carta: contarlas metía en "Top productos" y "Ventas por categoría" un
        dinero que nunca entró, y en "Ticket promedio" una orden de Q0 que
        arrastraba el promedio hacia abajo. Se resumen aparte, más abajo. */
-    const validOrders = periodOrders.filter((o) => !o.voided && !esCortesia(o.payment));
+    const validOrders = periodOrders.filter((o) => !o.voided && !esSinCobro(o.payment));
     let sales = 0,
       tips = 0,
       cash = 0,
@@ -227,11 +227,12 @@ export function SummaryScreen({ orders, expenses = [], cats, shiftHistory = [], 
   // Lo regalado al personal en el período. Va por su cuenta: no es venta, pero
   // su costo sí está dentro de la ganancia neta de arriba.
   const cortesias = useMemo(() => courtesyFromOrders(periodOrders), [periodOrders]);
+  const peya = useMemo(() => peyaFromOrders(periodOrders), [periodOrders]);
 
   const periodLabel = PERIODS.find((p) => p.id === period).label;
 
   // ---- estado vacío ----
-  if (stats.count === 0 && periodExpenses.length === 0 && cortesias.count === 0) {
+  if (stats.count === 0 && periodExpenses.length === 0 && cortesias.count === 0 && peya.count === 0) {
     return (
       <div style={{ height: "100%", overflowY: "auto", padding: "22px 32px 40px", display: "flex", flexDirection: "column" }}>
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, flexWrap: "wrap", marginBottom: 20 }}>
@@ -276,6 +277,7 @@ export function SummaryScreen({ orders, expenses = [], cats, shiftHistory = [], 
         {cortesias.count > 0 && (
           <Kpi icon="users" label={`Cortesías · ${money(cortesias.value)} en carta`} value={money(cortesias.cost)} />
         )}
+        {peya.count > 0 && <Kpi icon="bag" label={`PEYA · ${peya.count} pedidos · ${money(peya.value)} en carta`} value={money(peya.cost)} />}
         <Kpi
           icon="report"
           label={profit.net >= 0 ? "Ganancia neta" : "Pérdida"}

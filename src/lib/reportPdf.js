@@ -48,6 +48,9 @@ export function downloadReportPdf({ periodLabel, from, to, kpis, shifts, profit 
       ...(kpis.courtesy?.count
         ? [[`Cortesías al personal (${kpis.courtesy.count} · ${money(kpis.courtesy.value)} en carta)`, money(kpis.courtesy.cost)]]
         : []),
+      ...(kpis.peya?.count
+        ? [[`Pedidos PEYA, los cobra PedidosYa (${kpis.peya.count} · ${money(kpis.peya.value)} en carta)`, money(kpis.peya.cost)]]
+        : []),
     ],
     theme: "grid",
     headStyles: { fillColor: NAVY, fontStyle: "bold" },
@@ -77,6 +80,7 @@ export function downloadReportPdf({ periodLabel, from, to, kpis, shifts, profit 
         ...(profit.courtesy?.count
           ? [["  de ese costo, cortesias al personal", money(profit.courtesy.cost)]]
           : []),
+        ...(profit.peya?.count ? [["  de ese costo, pedidos PEYA", money(profit.peya.cost)]] : []),
       ],
       theme: "grid",
       headStyles: { fillColor: NAVY, fontStyle: "bold" },

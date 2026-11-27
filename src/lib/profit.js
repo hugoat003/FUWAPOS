@@ -14,7 +14,7 @@
       esa línea cuenta como costo desconocido. No se asume cero en silencio:
       `linesSinReceta` lo reporta para que la pantalla lo advierta. */
 import { lineConsumption, lineCost } from "./recipe.js";
-import { courtesyFromOrders } from "./format.js";
+import { courtesyFromOrders, peyaFromOrders } from "./format.js";
 
 // Los helpers de recipe.js esperan un objeto plano {id: ingrediente}.
 export function byId(ingredients) {
@@ -87,6 +87,7 @@ export function computeProfit(orders, expenses, menu, modGroups, ingredients) {
     linesSinReceta,
     // {count, value, cost}: cuánto de ese `cogs` se fue en cortesías.
     courtesy: courtesyFromOrders(orders),
+    peya: peyaFromOrders(orders),
   };
 }
 

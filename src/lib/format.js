@@ -43,11 +43,26 @@ export function lineTotal(line) {
 export const CORTESIA = "cortesia";
 export const esCortesia = (payment) => !!payment && payment.method === CORTESIA;
 
+/* Pedido de PedidosYa (PEYA). Lo cobra la plataforma, no la caja: igual que la
+   cortesía, la orden descuenta inventario y llega a cocina y barra, pero queda
+   en cero para el arqueo y fuera de las ventas. Guarda aparte el valor en carta,
+   el costo y el número de pedido de PedidosYa (opcional). No imprime ticket de
+   cliente: ese comprobante lo da la app de PedidosYa. */
+export const PEYA = "pedidosya";
+export const esPeya = (payment) => !!payment && payment.method === PEYA;
+// Rojo de PedidosYa, para que la etiqueta PEYA se reconozca de un vistazo.
+export const PEYA_COLOR = "#E5004F";
+
+// Órdenes que no son venta de caja: cortesías y PEYA. Fuera del arqueo y de las
+// ventas, pero sí cuentan como costo (su producto se consumió).
+export const esSinCobro = (payment) => esCortesia(payment) || esPeya(payment);
+
 /* Nombre del método para pantallas y ticket. Lo desconocido cae a "Tarjeta",
    que es la regla que ya usaban el arqueo y el servidor. */
 export function methodLabel(method) {
   if (method === "efectivo") return "Efectivo";
   if (method === CORTESIA) return "Cortesía";
+  if (method === PEYA) return "PEYA";
   return "Tarjeta";
 }
 
@@ -55,7 +70,7 @@ export function methodLabel(method) {
 // desglosando los pagos divididos en sus partes.
 function sumByMethod(orders, keep) {
   return orders
-    .filter((o) => !o.voided && !esCortesia(o.payment))
+    .filter((o) => !o.voided && !esSinCobro(o.payment))
     .reduce((s, o) => {
       const parts = o.payment.split ? o.payment.parts : [{ method: o.payment.method, total: o.payment.total }];
       return s + parts.filter((p) => keep(p.method)).reduce((s2, p) => s2 + p.total, 0);
@@ -76,6 +91,19 @@ export function courtesyFromOrders(orders) {
     count += 1;
     value += Number(o.payment.courtesy?.value) || 0;
     cost += Number(o.payment.courtesy?.cost) || 0;
+  }
+  return { count, value: Math.round(value * 100) / 100, cost: Math.round(cost * 100) / 100 };
+}
+
+/* Pedidos de PedidosYa en un conjunto de órdenes: cuántos, su valor en carta y
+   su costo en ingredientes (los estampa el servidor al registrarlos). */
+export function peyaFromOrders(orders) {
+  let value = 0, cost = 0, count = 0;
+  for (const o of orders || []) {
+    if (o.voided || !esPeya(o.payment)) continue;
+    count += 1;
+    value += Number(o.payment.peya?.value) || 0;
+    cost += Number(o.payment.peya?.cost) || 0;
   }
   return { count, value: Math.round(value * 100) / 100, cost: Math.round(cost * 100) / 100 };
 }

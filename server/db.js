@@ -15,7 +15,7 @@ import { orderConsumption, lineConsumption, round3 } from "../src/lib/recipe.js"
 import { orderCost, byId } from "../src/lib/profit.js";
 import { costPerBase } from "../src/lib/units.js";
 import { splitForPrep, pendingLines, stampSent, activeLines } from "../src/lib/stations.js";
-import { lineTotal, esCortesia, CORTESIA } from "../src/lib/format.js";
+import { lineTotal, esCortesia, CORTESIA, esPeya, esSinCobro, PEYA } from "../src/lib/format.js";
 import { INGREDIENTS, PRODUCTS, MOD_GROUPS, CATEGORIES } from "../src/data.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -960,7 +960,9 @@ export const recentJobs = (n = 30) =>
 
    Devuelve qué se hizo, para que el endpoint pueda contestar "salieron 3 a
    cocina, 2 quedaron en barra" y el mesero lo vea. */
-function routeOrderTx(row, seq) {
+function routeOrderTx(row, seq, pago = null) {
+  const p = pago || JSON.parse(row.payment || "{}");
+  const peya = esPeya(p) ? { ref: (p.peya && p.peya.ref) || "" } : null;
   const cats = kvGet("fuwa_cats") || [];
   const modGroups = kvGet("fuwa_mods") || {};
   const lines = JSON.parse(row.lines);
@@ -978,6 +980,7 @@ function routeOrderTx(row, seq) {
       cashier: row.cashier,
       // Un envío posterior al primero es un agregado, no la orden completa.
       agregado: seq > 1,
+      peya,
       lines: cocina.map((l) => ({ qty: l.qty, name: l.name, size: l.size, mods: l.mods, note: l.note, parentName: l.parentName })),
     });
   }
@@ -1209,6 +1212,29 @@ function stampCourtesy(payment, lines) {
   };
 }
 
+/* Pedido de PedidosYa: como la cortesía, el importe para la caja es cero y el
+   servidor recalcula valor en carta y costo sobre SUS líneas. El número de
+   pedido de PedidosYa es opcional; se limpia a letras, números y guiones. */
+function stampPeya(payment, lines) {
+  const vivas = activeLines(lines || []);
+  const { cost, sinReceta } = orderCost(
+    { lines: vivas },
+    kvGet("fuwa_menu") || [],
+    kvGet("fuwa_mods") || {},
+    byId(listIngredients())
+  );
+  const ref = String((payment && payment.peya && payment.peya.ref) || "").replace(/[^0-9A-Za-z-]/g, "").slice(0, 30);
+  return {
+    method: PEYA,
+    split: false,
+    subtotal: 0, tip: 0, tipPct: 0, total: 0, received: 0, change: 0,
+    time: payment && payment.time,
+    peya: { ref, value: round2(vivas.reduce((s, l) => s + lineTotal(l), 0)), cost, sinReceta },
+  };
+}
+const sellarSinCobro = (payment, lines) =>
+  esCortesia(payment) ? stampCourtesy(payment, lines) : esPeya(payment) ? stampPeya(payment, lines) : payment;
+
 /* Cobra una cuenta abierta. Aquí es donde se vuelve una venta.
 
    El turno se reasigna al que está abierto AHORA: una cuenta abierta a las
@@ -1239,7 +1265,7 @@ export const payOrderTx = db.transaction((id, payment, cashier) => {
      le cobra nada a nadie, así que no hay importe que pueda salir mal. Lo que sí
      importa ahí es qué se descuenta del inventario, y eso lo calcula
      stampCourtesy sobre estas mismas líneas del servidor. */
-  const cortesia = esCortesia(payment);
+  const cortesia = esSinCobro(payment); // cortesía o PEYA: no hay importe que contrastar
   if (!cortesia) {
     const esperado = round2(activeLines(lines).reduce((s, l) => s + lineTotal(l), 0));
     const recibido = round2(Number(payment && payment.subtotal) || 0);
@@ -1250,15 +1276,16 @@ export const payOrderTx = db.transaction((id, payment, cashier) => {
 
   // Cobrar implica mandar lo que quedara pendiente: nadie cobra algo que no se
   // preparó, y si el mesero olvidó enviar, esto lo salva.
+  const final = sellarSinCobro(payment, lines);
   if (pendingLines(lines).length) {
     const seq = (row.send_seq || 0) + 1;
     applyStockForOrder(row.id, pendingLines(lines), cashier, Date.now(), seq);
-    routeOrderTx(S.orderGet.get(id), seq);
+    // El pago todavía no está guardado: se pasa para que la comanda diga PEYA.
+    routeOrderTx(S.orderGet.get(id), seq, final);
     S.orderMarkSent.run({ id, now: Date.now(), send_seq: seq });
   }
 
   const now = Date.now();
-  const final = cortesia ? stampCourtesy(payment, lines) : payment;
   S.orderMarkPaid.run({
     id, now,
     payment: JSON.stringify(final || {}),
@@ -1284,6 +1311,8 @@ function enqueueTicketFor(row) {
   // Lo anulado no se cobra: no aparece en la cuenta del cliente.
   const lines = activeLines(JSON.parse(row.lines));
   const pay = JSON.parse(row.payment || "{}");
+  // PEYA no lleva ticket de cliente: el comprobante lo da la app de PedidosYa.
+  if (esPeya(pay)) return;
   const cfg = kvGet("fuwa_negocio") || {};
   enqueuePrint("caja", "ticket", row.id, {
     business: cfg.nombre || "FUWA",
@@ -1342,6 +1371,7 @@ export const reprintTicketTx = db.transaction((id) => {
   const row = S.orderGet.get(id);
   if (!row) return { error: "orden no encontrada" };
   if (row.status !== "cobrada") return { error: "la orden aún no se cobra" };
+  if (esPeya(JSON.parse(row.payment || "{}"))) return { error: "los pedidos PEYA no llevan ticket: el comprobante es el de PedidosYa" };
   enqueueTicketFor(row);
   S.bumpRev.run();
   return { ok: true };
@@ -1358,7 +1388,7 @@ export const insertOrder = db.transaction((data, cashier) => {
   const now = data.ts || Date.now();
   // Mostrador: mismo trato que la cuenta de mesa. El importe de una cortesía lo
   // fija el servidor, venga por donde venga.
-  const payment = esCortesia(data.payment) ? stampCourtesy(data.payment, data.lines) : data.payment || {};
+  const payment = esSinCobro(data.payment) ? sellarSinCobro(data.payment, data.lines) : data.payment || {};
   insertOrderRow({
     id: data.id,
     shift_id: open.id,
@@ -1558,15 +1588,22 @@ export const compactOldShifts = db.transaction((days = 180) => {
     // consumió. Por eso `cogs` se acumula sobre todas las no anuladas y el
     // resto de los totales solo sobre las que sí fueron venta.
     const noAnuladas = all.filter((o) => !o.voided);
-    const valid = noAnuladas.filter((o) => !esCortesia(o.payment));
+    const valid = noAnuladas.filter((o) => !esSinCobro(o.payment));
     let sales = 0, tips = 0, cash = 0, card = 0, items = 0, cogs = 0;
     let cortesiaCount = 0, cortesiaValue = 0, cortesiaCost = 0;
+    let peyaCount = 0, peyaValue = 0, peyaCost = 0;
     noAnuladas.forEach((o) => {
       cogs += orderCost(o, menu, mods, ingById).cost;
       if (esCortesia(o.payment)) {
         cortesiaCount += 1;
         cortesiaValue += Number(o.payment.courtesy && o.payment.courtesy.value) || 0;
         cortesiaCost += Number(o.payment.courtesy && o.payment.courtesy.cost) || 0;
+        return;
+      }
+      if (esPeya(o.payment)) {
+        peyaCount += 1;
+        peyaValue += Number(o.payment.peya && o.payment.peya.value) || 0;
+        peyaCost += Number(o.payment.peya && o.payment.peya.cost) || 0;
         return;
       }
       sales += o.payment.subtotal;
@@ -1585,6 +1622,7 @@ export const compactOldShifts = db.transaction((days = 180) => {
         cogs: Math.round(cogs * 100) / 100,
         voided: all.filter((o) => o.voided).length,
         cortesias: { count: cortesiaCount, value: round2(cortesiaValue), cost: round2(cortesiaCost) },
+        peya: { count: peyaCount, value: round2(peyaValue), cost: round2(peyaCost) },
       }),
       r.id
     );

@@ -2,7 +2,7 @@
 import { Icon } from "../components/Icon.jsx";
 import { Mascot } from "../components/Mascot.jsx";
 import { Btn } from "../components/ui.jsx";
-import { money, lineTotal, esCortesia } from "../lib/format.js";
+import { money, lineTotal, esCortesia, esPeya, PEYA_COLOR } from "../lib/format.js";
 
 function TRow({ label, value }) {
   return (
@@ -36,6 +36,12 @@ function KitchenComanda({ order }) {
         <span style={{ textTransform: "uppercase" }}>{order.orderType === "Aquí" ? "🍽️ PARA AQUÍ" : "🥡 PARA LLEVAR"}</span>
         <span>{order.time}</span>
       </div>
+      {esPeya(order.payment) && (
+        <div style={{ border: "3px solid #000", borderRadius: 8, textAlign: "center", padding: "6px 8px", margin: "8px 0 4px" }}>
+          <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 26, lineHeight: 1.1 }}>PEYA</div>
+          {order.payment.peya?.ref && <div style={{ fontSize: 14, fontWeight: 800 }}>Pedido {order.payment.peya.ref}</div>}
+        </div>
+      )}
       {/* Mesa destino: grande, es lo primero que busca quien lleva el pedido. */}
       {order.table && (
         <div style={{ border: "3px solid #000", borderRadius: 8, textAlign: "center", padding: "6px 8px", margin: "8px 0 4px" }}>
@@ -86,6 +92,7 @@ export function printDoc(which, onDone) {
 export function ReceiptTicket({ order }) {
   const split = order.payment.split;
   const cortesia = esCortesia(order.payment);
+  const peya = esPeya(order.payment);
   return (
     <div className="fuwa-ticket" style={{ width: 340, background: "#fff", borderRadius: 18, padding: "26px 26px 30px", boxShadow: "0 20px 50px -22px rgba(40,44,60,.4)", position: "relative" }}>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, paddingBottom: 16, borderBottom: "2px dashed var(--line)" }}>
@@ -127,7 +134,16 @@ export function ReceiptTicket({ order }) {
       <div style={{ borderTop: "2px dashed var(--line)", marginTop: 8, paddingTop: 12 }}>
         {/* Una cortesía no se cobró: el bloque de totales sería una fila de
             ceros. Se sustituye por el comprobante de lo que se regaló. */}
-        {cortesia ? (
+        {peya ? (
+          <>
+            <TRow label="Valor en carta" value={money(order.payment.peya?.value || 0)} />
+            <div style={{ textAlign: "center", margin: "12px 0 4px" }}>
+              <div style={{ fontWeight: 800, fontSize: 17, color: PEYA_COLOR, letterSpacing: 1 }}>PEDIDO PEYA</div>
+              <div style={{ fontSize: 12.5, color: "var(--muted)", fontWeight: 700 }}>lo cobra PedidosYa · no entra en la caja</div>
+              {order.payment.peya?.ref && <div style={{ fontSize: 13, color: "var(--ink)", marginTop: 6 }}>Pedido {order.payment.peya.ref}</div>}
+            </div>
+          </>
+        ) : cortesia ? (
           <>
             <TRow label="Valor en carta" value={money(order.payment.courtesy?.value || 0)} />
             <div style={{ textAlign: "center", margin: "12px 0 4px" }}>
@@ -146,7 +162,7 @@ export function ReceiptTicket({ order }) {
             </div>
           </>
         )}
-        {cortesia ? null : split ? (
+        {cortesia || peya ? null : split ? (
           <div style={{ marginTop: 6 }}>
             <div style={{ fontSize: 12.5, fontWeight: 800, color: "var(--navy)", marginBottom: 4 }}>Pago dividido</div>
             {order.payment.parts.map((p, i) => (
@@ -196,6 +212,7 @@ export function PrintDocs({ order }) {
 }
 
 export function Receipt({ order, onNew }) {
+  const peya = esPeya(order.payment);
   return (
     <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", padding: 24, overflowY: "auto" }}>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 22 }}>
@@ -203,8 +220,10 @@ export function Receipt({ order, onNew }) {
           <div style={{ width: 70, height: 70, borderRadius: 999, background: "var(--primary-soft)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--primary)" }}>
             <Icon name="check" size={40} stroke={2.6} />
           </div>
-          <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 26, color: "var(--navy)" }}>¡Pago recibido!</div>
-          <div style={{ color: "var(--muted)", fontSize: 15 }}>Entrega el comprobante al cliente e imprime la comanda para cocina.</div>
+          <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 26, color: "var(--navy)" }}>{peya ? "Pedido PEYA registrado" : "¡Pago recibido!"}</div>
+          <div style={{ color: "var(--muted)", fontSize: 15 }}>
+            {peya ? "Ya salió a cocina y barra. No lleva ticket: el comprobante es el de PedidosYa." : "Entrega el comprobante al cliente e imprime la comanda para cocina."}
+          </div>
         </div>
 
         {/* ticket cliente */}
@@ -214,9 +233,11 @@ export function Receipt({ order, onNew }) {
           <Btn kind="dark" size="md" icon="print" onClick={() => printDoc("kitchen")}>
             Comanda cocina
           </Btn>
-          <Btn kind="ghost" size="md" icon="print" onClick={() => printDoc("receipt")}>
-            Imprimir recibo
-          </Btn>
+          {!peya && (
+            <Btn kind="ghost" size="md" icon="print" onClick={() => printDoc("receipt")}>
+              Imprimir recibo
+            </Btn>
+          )}
           <Btn kind="primary" size="md" icon="plus" onClick={onNew}>
             Nueva orden
           </Btn>

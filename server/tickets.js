@@ -41,6 +41,13 @@ export function buildComanda(p) {
   if (p.table) t.size(0x01).bold(true).line("MESA " + p.table.label).bold(false).size(0x00);
   else t.line(p.orderType || "Para llevar");
 
+  /* Pedido de PedidosYa: en grande, para que cocina sepa que va al repartidor
+     (empaque para llevar) y lo distinga de un "para llevar" del mostrador. */
+  if (p.peya) {
+    t.size(0x11).bold(true).line("PEYA").bold(false).size(0x00);
+    if (p.peya.ref) t.size(0x01).line("Pedido " + p.peya.ref).size(0x00);
+  }
+
   t.line(p.time || "");
   t.align("left").rule("=");
 

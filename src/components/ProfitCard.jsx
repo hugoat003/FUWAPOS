@@ -12,9 +12,10 @@ const ROJO = "oklch(0.5 0.16 25)";
 const VERDE = "oklch(0.45 0.11 150)";
 
 export function ProfitCard({ profit, porDia, hint, turnosSinDetalle = 0 }) {
-  const { revenue, cogs, expenses, net, margin, linesSinReceta, courtesy } = profit;
+  const { revenue, cogs, expenses, net, margin, linesSinReceta, courtesy, peya } = profit;
   const positivo = net >= 0;
   const cortesias = courtesy || { count: 0, value: 0, cost: 0 };
+  const pedidosPeya = peya || { count: 0, value: 0, cost: 0 };
 
   return (
     <DashCard title="Ganancia neta" hint={hint}>
@@ -27,6 +28,11 @@ export function ProfitCard({ profit, porDia, hint, turnosSinDetalle = 0 }) {
         {cortesias.count > 0 && (
           <div style={{ paddingLeft: 14 }}>
             <BreakdownRow label="de eso, cortesías al personal" hint={`${cortesias.count} · ${money(cortesias.value)} en carta`} value={money(cortesias.cost)} />
+          </div>
+        )}
+        {pedidosPeya.count > 0 && (
+          <div style={{ paddingLeft: 14 }}>
+            <BreakdownRow label="de eso, pedidos PEYA" hint={`${pedidosPeya.count} · ${money(pedidosPeya.value)} en carta · los cobra PedidosYa`} value={money(pedidosPeya.cost)} />
           </div>
         )}
         <BreakdownRow label="− Gastos" value={money(expenses)} tone={expenses > 0 ? ROJO : undefined} />

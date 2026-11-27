@@ -1,7 +1,7 @@
 /* FUWA POS — cálculos compartidos para la pantalla Reportes y el PDF.
    Misma semántica que el dashboard (SummaryScreen): solo órdenes no anuladas,
    y los pagos divididos reparten el total entre métodos vía payment.parts. */
-import { money, esCortesia, courtesyFromOrders } from "./format.js";
+import { money, esSinCobro, courtesyFromOrders, peyaFromOrders } from "./format.js";
 
 // Órdenes/gastos del turno actual + todos los turnos archivados.
 export function combineOrders(orders, shiftHistory) {
@@ -41,7 +41,8 @@ export function filterByRange(items, from, to) {
 export function computeKpis(orders, expenses) {
   // Las cortesías no son ventas: fuera del conteo, del total y del promedio.
   // Su resumen sale aparte en `courtesy`.
-  const valid = orders.filter((o) => !o.voided && !esCortesia(o.payment));
+  // PEYA tampoco es venta de caja: también fuera, con su resumen en `peya`.
+  const valid = orders.filter((o) => !o.voided && !esSinCobro(o.payment));
   let tips = 0,
     cash = 0,
     card = 0;
@@ -72,6 +73,7 @@ export function computeKpis(orders, expenses) {
     // órdenes anuladas y contarlas aquí sería un dato falso.
     voided: orders.filter((o) => o.voided).length,
     courtesy: courtesyFromOrders(orders),
+    peya: peyaFromOrders(orders),
   };
 }
 
@@ -95,7 +97,8 @@ export function shiftsInRange(shiftHistory, from, to) {
 export function compactShift(s) {
   const all = s.orders || [];
   const cortesias = courtesyFromOrders(all);
-  const valid = all.filter((o) => !o.voided && !esCortesia(o.payment));
+  const peya = peyaFromOrders(all);
+  const valid = all.filter((o) => !o.voided && !esSinCobro(o.payment));
   let sales = 0,
     tips = 0,
     cash = 0,
@@ -121,6 +124,7 @@ export function compactShift(s) {
     compacted: true,
     totals: {
       total, sales, count: valid.length, tips, cash, card, items, expensesTotal, cashInTotal,
+      peya,
       voided: all.filter((o) => o.voided).length,
       // Se conservan porque al compactar se tiran las órdenes: sin esto, lo
       // regalado al personal de ese turno desaparecería sin dejar rastro.
