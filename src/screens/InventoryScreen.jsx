@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { Btn, Pill, overlay, sheet, iconBtn } from "../components/ui.jsx";
 import { money } from "../lib/format.js";
-import { BASE_UNITS, presetsFor, CHULETA, costPerBase, fromBase, purchaseLabel, hasPurchaseUnit } from "../lib/units.js";
+import { BASE_UNITS, BASE_UNIT_LABELS, presetsFor, CHULETA, costPerBase, fromBase, purchaseLabel, hasPurchaseUnit } from "../lib/units.js";
 
 const inp = {
   width: "100%",
@@ -117,10 +117,20 @@ function IngredientForm({ initial, onCancel, onSave, onDelete }) {
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", opacity: tieneHistoria ? 0.5 : 1 }}>
               {BASE_UNITS.map((u) => (
                 <Pill key={u} active={unit === u} onClick={() => elegirBase(u)} style={{ fontSize: 14, padding: "8px 16px" }}>
-                  {u}
+                  {BASE_UNIT_LABELS[u] || u}
                 </Pill>
               ))}
             </div>
+            {/* Las dos onzas no se pueden convertir entre sí sin saber la
+                densidad del ingrediente, así que elegir la equivocada no se
+                arregla después: hay que decirlo antes de guardar. */}
+            {(unit === "oz" || unit === "fl oz") && (
+              <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 8, lineHeight: 1.4 }}>
+                {unit === "oz"
+                  ? "Onza de peso (28.35 g): lo que pones en la báscula — café, matcha, fruta."
+                  : "Onza líquida (29.57 ml): lo que sirves en el vaso — leche, agua, jarabes."}
+              </div>
+            )}
           </Field>
 
           {/* Cómo se compra: aquí está el precio real de la factura, y de aquí

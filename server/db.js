@@ -14,8 +14,8 @@ import { fileURLToPath } from "node:url";
 import { orderConsumption, lineConsumption, round3 } from "../src/lib/recipe.js";
 import { orderCost, byId } from "../src/lib/profit.js";
 import { costPerBase } from "../src/lib/units.js";
-import { splitByStation, pendingLines, stampSent, stationOf, activeLines } from "../src/lib/stations.js";
-import { lineTotal } from "../src/lib/format.js";
+import { splitForPrep, pendingLines, stampSent, activeLines } from "../src/lib/stations.js";
+import { lineTotal, esCortesia, CORTESIA } from "../src/lib/format.js";
 import { INGREDIENTS, PRODUCTS, MOD_GROUPS, CATEGORIES } from "../src/data.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -427,6 +427,8 @@ const S = {
     VALUES (@id, @ingredient_id, @delta, @reason, @order_id, @note, @ts, @user_name, @entered_qty, @entered_unit)`),
   movesRecent: db.prepare("SELECT * FROM stock_moves ORDER BY ts DESC, rowid DESC LIMIT ?"),
   movesByOrder: db.prepare("SELECT * FROM stock_moves WHERE order_id = ? AND reason = 'venta'"),
+  // Devoluciones por item anulado (cancelOrderLineTx): ya regresaron al stock.
+  lineReturnsByOrder: db.prepare("SELECT * FROM stock_moves WHERE order_id = ? AND id LIKE 'Mx:%'"),
   movesByIngredient: db.prepare("SELECT id FROM stock_moves WHERE ingredient_id = ? LIMIT 1"),
 };
 
@@ -566,18 +568,32 @@ function applyStockForOrder(orderId, lines, userName, ts, seq = 1) {
 
    El reverso se indexa por el id del movimiento de origen, no por el
    ingrediente: una orden con dos envíos tiene dos movimientos del mismo
-   ingrediente, y una clave por ingrediente solo habría devuelto el primero. */
+   ingrediente, y una clave por ingrediente solo habría devuelto el primero.
+
+   Lo que ya regresó por items anulados uno a uno (movimientos `Mx:`) se
+   descuenta de lo que se devuelve aquí. Sin esto, anular un item ya enviado y
+   después anular la orden completa devolvía ese item DOS veces y el stock
+   quedaba inflado: el inventario decía que había más de lo que había. */
 function restoreStockForOrder(orderId, userName, reason = "anulacion") {
   const ts = Date.now();
+  const yaDevuelto = new Map();
+  for (const m of S.lineReturnsByOrder.all(orderId)) {
+    if (m.delta > 0) yaDevuelto.set(m.ingredient_id, (yaDevuelto.get(m.ingredient_id) || 0) + m.delta);
+  }
   for (const m of S.movesByOrder.all(orderId)) {
     if (m.delta > 0) continue; // ya es un reverso: no se revierte el reverso
     const moveId = `Ma:${m.id}`;
     if (S.moveGet.get(moveId)) continue;
+    const consumido = -m.delta;
+    const credito = Math.min(consumido, yaDevuelto.get(m.ingredient_id) || 0);
+    if (credito) yaDevuelto.set(m.ingredient_id, (yaDevuelto.get(m.ingredient_id) || 0) - credito);
+    const devolver = round3(consumido - credito);
+    if (devolver <= 0) continue;
     insertMove({
-      id: moveId, ingredient_id: m.ingredient_id, delta: -m.delta, reason,
+      id: moveId, ingredient_id: m.ingredient_id, delta: devolver, reason,
       order_id: orderId, note: null, ts, user_name: userName || null,
     });
-    S.ingSetStock.run(-m.delta, m.ingredient_id);
+    S.ingSetStock.run(devolver, m.ingredient_id);
   }
 }
 
@@ -725,6 +741,7 @@ export const kvUpdatedAt = (key) => (S.kvUpdatedAt.get(key) || {}).updated_at ||
    órdenes de pura comida y su camino es la impresora de cocina. */
 function kdsBoard() {
   const cats = kvGet("fuwa_cats") || [];
+  const mods = kvGet("fuwa_mods") || {};
   const out = [];
   for (const r of S.kdsOrders.all()) {
     const o = rowToOrder(r);
@@ -733,7 +750,9 @@ function kdsBoard() {
        que ya salió. activeLines quita además lo que el cliente canceló. */
     const servido = r.served_seq || 0;
     const pendientes = activeLines(o.lines).filter((l) => l.sentSeq && l.sentSeq > servido);
-    const bebidas = splitByStation(pendientes, cats).barra;
+    // splitForPrep, no splitByStation: un desayuno de cocina puede traer aquí
+    // el café que incluye, como línea derivada.
+    const bebidas = splitForPrep(pendientes, cats, mods).barra;
     if (bebidas.length) out.push({ ...o, lines: bebidas });
   }
   return out;
@@ -759,6 +778,23 @@ export function getFullState() {
     // la pantalla de Inventario para no engordar el polling de 4s.
     ingredients: listIngredients(),
   };
+}
+
+/* El estado que le toca ver a una tablet según quién la esté usando.
+
+   Hoy lo único que se recorta es el historial de turnos cerrados, que es
+   información de gerencia: las ventas, el arqueo y las diferencias de caja de
+   días en los que el cajero puede que ni haya trabajado. Su turno actual sí lo
+   ve entero, porque es el que está cuadrando.
+
+   Se recorta AQUÍ y no en la pantalla porque una tablet con un build viejo
+   seguiría pintando lo que le llegue. getFullState() se queda completo para
+   quien de verdad necesita todo —el respaldo y la migración—, y este es el
+   único camino que usa la API. */
+export function stateForRole(role) {
+  const st = getFullState();
+  if (role === "admin") return st;
+  return { ...st, shiftHistory: [] };
 }
 
 /* Métricas para el celular del dueño (vía Tailscale). Se calculan en el
@@ -915,18 +951,23 @@ export const recentJobs = (n = 30) =>
 /* Manda a preparar lo que aún no se ha mandado.
 
    Es la regla del cliente, implementada del lado que manda: la comida SOLO se
-   imprime en cocina y la bebida SOLO aparece en el tablero de barra. Un item
-   nunca viaja por los dos caminos.
+   imprime en cocina y la bebida SOLO aparece en el tablero de barra. Ninguna
+   estación ve trabajo que no le toca.
+
+   Lo que sí puede pasar es que un mismo item genere trabajo en las dos: un
+   desayuno con café incluido se imprime en cocina sin el café y le aparece al
+   barista como línea aparte. Lo reparte splitForPrep; aquí solo se despacha.
 
    Devuelve qué se hizo, para que el endpoint pueda contestar "salieron 3 a
    cocina, 2 quedaron en barra" y el mesero lo vea. */
 function routeOrderTx(row, seq) {
   const cats = kvGet("fuwa_cats") || [];
+  const modGroups = kvGet("fuwa_mods") || {};
   const lines = JSON.parse(row.lines);
   const nuevas = pendingLines(lines);
   if (!nuevas.length) return { cocina: 0, barra: 0 };
 
-  const { cocina, barra } = splitByStation(nuevas, cats);
+  const { cocina, barra } = splitForPrep(nuevas, cats, modGroups);
 
   if (cocina.length) {
     enqueuePrint("cocina", "comanda", row.id, {
@@ -937,7 +978,7 @@ function routeOrderTx(row, seq) {
       cashier: row.cashier,
       // Un envío posterior al primero es un agregado, no la orden completa.
       agregado: seq > 1,
-      lines: cocina.map((l) => ({ qty: l.qty, name: l.name, size: l.size, mods: l.mods, note: l.note })),
+      lines: cocina.map((l) => ({ qty: l.qty, name: l.name, size: l.size, mods: l.mods, note: l.note, parentName: l.parentName })),
     });
   }
 
@@ -1093,10 +1134,17 @@ export const cancelOrderLineTx = db.transaction((orderId, uid, reason, user) => 
       S.ingSetStock.run(delta, ingId);
     }
 
-    // Aviso a la cocina. La barra no lo necesita: la línea desaparece del
-    // tablero en el siguiente sync, que llega en 4 segundos.
+    /* Aviso a la cocina. La barra no lo necesita: la línea desaparece del
+       tablero en el siguiente sync, que llega en 4 segundos.
+
+       Se pregunta por el MISMO reparto que usó el envío y no por la categoría
+       de la línea. Si no, un desayuno anulado mandaría a cancelar también el
+       café que en cocina nunca se imprimió, y el cocinero se quedaría buscando
+       en su comanda algo que no está. */
     const cats = kvGet("fuwa_cats") || [];
-    if (stationOf(linea.catId, cats) === "cocina") {
+    const modGroups = kvGet("fuwa_mods") || {};
+    const paraCocina = splitForPrep([linea], cats, modGroups).cocina;
+    if (paraCocina.length) {
       enqueuePrint("cocina", "comanda", orderId, {
         number: row.number,
         time: row.time_label,
@@ -1105,7 +1153,7 @@ export const cancelOrderLineTx = db.transaction((orderId, uid, reason, user) => 
         cashier: user || row.cashier,
         cancelacion: true,
         motivo: reason || "",
-        lines: [{ qty: linea.qty, name: linea.name, size: linea.size, mods: linea.mods, note: linea.note }],
+        lines: paraCocina.map((l) => ({ qty: l.qty, name: l.name, size: l.size, mods: l.mods, note: l.note, parentName: l.parentName })),
       });
     }
   }
@@ -1126,6 +1174,40 @@ export const cancelOrderLineTx = db.transaction((orderId, uid, reason, user) => 
   S.bumpRev.run();
   return { ok: true, devolvioStock: enviada, order: rowToOrder(S.orderGet.get(orderId)) };
 });
+
+/* Cortesía al personal: la orden se cobra en cero.
+
+   El importe lo pone el SERVIDOR, no la tablet. Podría parecer redundante —el
+   cliente ya manda ceros— pero es la misma regla que rige todos los montos
+   aquí: el cliente dice QUÉ pasó, el servidor dice CUÁNTO vale. Una tablet con
+   un build viejo o una petición reintentada no pueden dejar una cortesía con
+   subtotal a medias, que en el arqueo aparecería como efectivo que nadie tiene.
+
+   Se guardan además dos números que después no se pueden reconstruir:
+
+   - `value`: el precio de carta de lo regalado. Es lo que se dejó de vender, y
+     el gerente lo va a querer a fin de mes. No sale de la ganancia (una venta
+     que no ocurrió no es una pérdida de ingreso), pero sí de este renglón.
+   - `cost`: lo que costó en ingredientes. Se congela AQUÍ, con el costo de hoy;
+     el resto del sistema recostea con el precio vigente, pero aquí no hay una
+     venta que sirva de referencia y el número quedaría a la deriva. */
+function stampCourtesy(payment, lines) {
+  const vivas = activeLines(lines || []);
+  const { cost, sinReceta } = orderCost(
+    { lines: vivas },
+    kvGet("fuwa_menu") || [],
+    kvGet("fuwa_mods") || {},
+    byId(listIngredients())
+  );
+  const nota = String((payment && payment.courtesy && payment.courtesy.note) || "").trim().slice(0, 80);
+  return {
+    method: CORTESIA,
+    split: false,
+    subtotal: 0, tip: 0, tipPct: 0, total: 0, received: 0, change: 0,
+    time: payment && payment.time,
+    courtesy: { note: nota, value: round2(vivas.reduce((s, l) => s + lineTotal(l), 0)), cost, sinReceta },
+  };
+}
 
 /* Cobra una cuenta abierta. Aquí es donde se vuelve una venta.
 
@@ -1151,11 +1233,19 @@ export const payOrderTx = db.transaction((id, payment, cashier) => {
 
      No se corrige el monto en silencio: se rechaza para que el cajero vea la
      cuenta actualizada y vuelva a cobrar. Un cobro que cambia solo de importe
-     es peor que un error visible. */
-  const esperado = round2(activeLines(lines).reduce((s, l) => s + lineTotal(l), 0));
-  const recibido = round2(Number(payment && payment.subtotal) || 0);
-  if (Math.abs(esperado - recibido) > 0.01) {
-    return { error: "la cuenta cambió mientras cobrabas", esperado, recibido, cambio: true };
+     es peor que un error visible.
+
+     La cortesía se salta el control porque el riesgo que cubre no existe: no se
+     le cobra nada a nadie, así que no hay importe que pueda salir mal. Lo que sí
+     importa ahí es qué se descuenta del inventario, y eso lo calcula
+     stampCourtesy sobre estas mismas líneas del servidor. */
+  const cortesia = esCortesia(payment);
+  if (!cortesia) {
+    const esperado = round2(activeLines(lines).reduce((s, l) => s + lineTotal(l), 0));
+    const recibido = round2(Number(payment && payment.subtotal) || 0);
+    if (Math.abs(esperado - recibido) > 0.01) {
+      return { error: "la cuenta cambió mientras cobrabas", esperado, recibido, cambio: true };
+    }
   }
 
   // Cobrar implica mandar lo que quedara pendiente: nadie cobra algo que no se
@@ -1168,9 +1258,10 @@ export const payOrderTx = db.transaction((id, payment, cashier) => {
   }
 
   const now = Date.now();
+  const final = cortesia ? stampCourtesy(payment, lines) : payment;
   S.orderMarkPaid.run({
     id, now,
-    payment: JSON.stringify(payment || {}),
+    payment: JSON.stringify(final || {}),
     shift_id: open.id,
     cashier: cashier || row.cashier,
     // `ts` pasa a ser la hora del cobro: es la que usan los reportes por hora y
@@ -1215,6 +1306,9 @@ function enqueueTicketFor(row) {
     method: pay.method || "efectivo",
     received: pay.received,
     change: pay.change,
+    // El papel de una cortesía no es un recibo de cobro: es el comprobante de
+    // lo que se regaló y a quién. El ticket se arma distinto (ver tickets.js).
+    courtesy: pay.courtesy || null,
   });
 }
 
@@ -1262,6 +1356,9 @@ export const insertOrder = db.transaction((data, cashier) => {
   if (!open) return { error: "caja cerrada" };
   const number = S.getMeta.get().order_seq;
   const now = data.ts || Date.now();
+  // Mostrador: mismo trato que la cuenta de mesa. El importe de una cortesía lo
+  // fija el servidor, venga por donde venga.
+  const payment = esCortesia(data.payment) ? stampCourtesy(data.payment, data.lines) : data.payment || {};
   insertOrderRow({
     id: data.id,
     shift_id: open.id,
@@ -1271,7 +1368,7 @@ export const insertOrder = db.transaction((data, cashier) => {
     order_type: data.orderType || "Aquí",
     cashier: cashier || data.cashier || "Barista",
     lines: JSON.stringify(data.lines || []),
-    payment: JSON.stringify(data.payment || {}),
+    payment: JSON.stringify(payment),
     table_json: data.table ? JSON.stringify(data.table) : null,
     // Venta de mostrador: se toma, se manda a preparar y se cobra en un acto.
     status: "cobrada",
@@ -1457,10 +1554,21 @@ export const compactOldShifts = db.transaction((days = 180) => {
   const ingById = byId(listIngredients());
   for (const r of olds) {
     const all = S.ordersByShift.all(r.id).map(rowToOrder);
-    const valid = all.filter((o) => !o.voided);
+    // Las cortesías salen de las ventas pero NO del costo: su producto sí se
+    // consumió. Por eso `cogs` se acumula sobre todas las no anuladas y el
+    // resto de los totales solo sobre las que sí fueron venta.
+    const noAnuladas = all.filter((o) => !o.voided);
+    const valid = noAnuladas.filter((o) => !esCortesia(o.payment));
     let sales = 0, tips = 0, cash = 0, card = 0, items = 0, cogs = 0;
-    valid.forEach((o) => {
+    let cortesiaCount = 0, cortesiaValue = 0, cortesiaCost = 0;
+    noAnuladas.forEach((o) => {
       cogs += orderCost(o, menu, mods, ingById).cost;
+      if (esCortesia(o.payment)) {
+        cortesiaCount += 1;
+        cortesiaValue += Number(o.payment.courtesy && o.payment.courtesy.value) || 0;
+        cortesiaCost += Number(o.payment.courtesy && o.payment.courtesy.cost) || 0;
+        return;
+      }
       sales += o.payment.subtotal;
       tips += o.payment.tip || 0;
       const parts = o.payment.split ? o.payment.parts : [{ method: o.payment.method, total: o.payment.total }];
@@ -1475,7 +1583,8 @@ export const compactOldShifts = db.transaction((days = 180) => {
       JSON.stringify({
         total, sales, count: valid.length, tips, cash, card, items, expensesTotal, cashInTotal,
         cogs: Math.round(cogs * 100) / 100,
-        voided: all.length - valid.length,
+        voided: all.filter((o) => o.voided).length,
+        cortesias: { count: cortesiaCount, value: round2(cortesiaValue), cost: round2(cortesiaCost) },
       }),
       r.id
     );

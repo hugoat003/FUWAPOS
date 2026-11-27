@@ -1,8 +1,13 @@
-/* FUWA POS — cobro: una cuenta o pago dividido por productos (método por persona). */
+/* FUWA POS — cobro: una cuenta o pago dividido por productos (método por persona).
+
+   La cortesía al personal vive aquí como una tercera opción de "cómo se paga"
+   aunque no sea un pago: es el momento en que se decide, y sacarla a otro botón
+   obligaría a volver atrás cuando el cajero ya está en la pantalla de cobro. */
 import { useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon.jsx";
 import { Btn } from "../components/ui.jsx";
-import { money, lineTotal } from "../lib/format.js";
+import { money, lineTotal, CORTESIA } from "../lib/format.js";
+import { orderCost, byId } from "../lib/profit.js";
 
 function SectionLabel({ children }) {
   return <div style={{ fontWeight: 800, fontSize: 13.5, color: "var(--muted)", textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 12 }}>{children}</div>;
@@ -50,6 +55,42 @@ function MethodPicker({ value, onChange, compact }) {
   );
 }
 
+/* La cortesía va aparte de los dos métodos de pago, no como un tercer botón en
+   la misma fila. No es una forma de cobrar sino la decisión de no cobrar, y
+   ponerla junto a "Efectivo" y "Tarjeta" la vuelve fácil de tocar por error en
+   una tablet — un error que se lleva la venta entera. */
+function CourtesyOption({ active, onClick }) {
+  return (
+    <button
+      onClick={onClick}
+      style={{
+        width: "100%",
+        marginTop: 12,
+        padding: "14px 18px",
+        borderRadius: "var(--r)",
+        cursor: "pointer",
+        fontFamily: "var(--ui)",
+        textAlign: "left",
+        border: "2.5px dashed " + (active ? "oklch(0.6 0.13 300)" : "var(--line)"),
+        background: active ? "oklch(0.96 0.03 300)" : "#fff",
+        color: active ? "oklch(0.45 0.14 300)" : "var(--ink)",
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        transition: "all .12s ease",
+      }}
+    >
+      <Icon name="users" size={24} stroke={1.8} />
+      <span>
+        <span style={{ fontWeight: 800, fontSize: 16, display: "block" }}>Cortesía al personal</span>
+        <span style={{ fontSize: 13, color: active ? "oklch(0.5 0.1 300)" : "var(--muted)", fontWeight: 700 }}>
+          No se cobra. Descuenta inventario y registra el costo.
+        </span>
+      </span>
+    </button>
+  );
+}
+
 function CashInput({ value, onChange }) {
   return (
     <input
@@ -63,21 +104,48 @@ function CashInput({ value, onChange }) {
 }
 
 // ---------- Pago de una sola cuenta ----------
-function SinglePay({ cart, subtotal, tipEnabled, onConfirm }) {
+function SinglePay({ cart, subtotal, tipEnabled, costInfo, onConfirm }) {
   const [method, setMethod] = useState("efectivo");
   const [tipPct, setTipPct] = useState(0);
   const [received, setReceived] = useState("");
+  const [note, setNote] = useState("");
 
-  const tipAmt = Math.round(subtotal * tipPct) / 100;
-  const total = subtotal + tipAmt;
+  const cortesia = method === CORTESIA;
+  // En una cortesía no hay propina que repartir ni total que cobrar: el importe
+  // es cero y el único número que queda vivo es lo que costaron los insumos.
+  const tipAmt = cortesia ? 0 : Math.round(subtotal * tipPct) / 100;
+  const total = cortesia ? 0 : subtotal + tipAmt;
   const recNum = parseFloat(received) || 0;
   const change = recNum - total;
-  const canCash = method === "efectivo" ? recNum >= total : true;
+
+  /* La nota es obligatoria a propósito. Una cortesía sin destinatario es un
+     agujero: a fin de mes hay producto que salió del inventario, dinero que no
+     entró y nadie a quién preguntarle. Tres letras es un piso bajo, pero
+     descarta el enter en blanco. */
+  const notaOk = note.trim().length >= 3;
+  const canCash = cortesia ? notaOk : method === "efectivo" ? recNum >= total : true;
 
   const quick = [total, Math.ceil(total / 50) * 50, Math.ceil(total / 100) * 100, Math.ceil(total / 100) * 100 + 100];
   const quickUniq = [...new Set(quick.map((q) => Math.round(q * 100) / 100))];
 
   function confirm() {
+    if (cortesia) {
+      /* Los ceros y el costo los vuelve a calcular el servidor sobre sus propias
+         líneas (server/db.js, stampCourtesy). Se mandan igual para que la orden
+         se vea bien en la tablet que la cobró antes de que llegue el sync. */
+      onConfirm({
+        split: false,
+        method: CORTESIA,
+        tip: 0,
+        tipPct: 0,
+        subtotal: 0,
+        total: 0,
+        received: 0,
+        change: 0,
+        courtesy: { note: note.trim().slice(0, 80), value: subtotal, cost: costInfo.cost, sinReceta: costInfo.sinReceta },
+      });
+      return;
+    }
     onConfirm({
       split: false,
       method,
@@ -96,9 +164,26 @@ function SinglePay({ cart, subtotal, tipEnabled, onConfirm }) {
         <SectionLabel>Método de pago</SectionLabel>
         <div style={{ marginBottom: 28 }}>
           <MethodPicker value={method} onChange={setMethod} />
+          <CourtesyOption active={cortesia} onClick={() => setMethod(cortesia ? "efectivo" : CORTESIA)} />
         </div>
 
-        {tipEnabled && (
+        {cortesia && (
+          <>
+            <SectionLabel>¿Para quién y por qué?</SectionLabel>
+            <input
+              value={note}
+              onChange={(e) => setNote(e.target.value.slice(0, 80))}
+              placeholder="Ej. María · almuerzo del turno"
+              autoFocus
+              style={{ width: "100%", padding: "14px 18px", border: "2px solid var(--line)", borderRadius: 14, fontFamily: "var(--ui)", fontSize: 16, color: "var(--ink)", outline: "none", boxSizing: "border-box" }}
+            />
+            <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 8, lineHeight: 1.45, marginBottom: 28 }}>
+              Queda en la orden, en el historial y en el reporte de consumo de personal. Es obligatorio.
+            </div>
+          </>
+        )}
+
+        {tipEnabled && !cortesia && (
           <>
             <SectionLabel>
               Propina <span style={{ fontWeight: 600, textTransform: "none", letterSpacing: 0 }}>(opcional)</span>
@@ -181,20 +266,46 @@ function SinglePay({ cart, subtotal, tipEnabled, onConfirm }) {
           ))}
         </div>
         <div style={{ padding: "18px 26px 24px", borderTop: "2px solid var(--line)", flexShrink: 0 }}>
-          <Row label="Subtotal" value={money(subtotal)} />
-          {tipEnabled && tipAmt > 0 && <Row label={"Propina " + tipPct + "%"} value={money(tipAmt)} />}
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: "10px 0 16px", paddingTop: 12, borderTop: "2px solid var(--line)" }}>
-            <span style={{ fontWeight: 800, fontSize: 18, color: "var(--navy)" }}>Total</span>
-            <span style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 30, color: "var(--navy)" }}>{money(total)}</span>
-          </div>
+          {/* En una cortesía el número grande no puede ser el total: es cero y no
+              dice nada. El que importa es lo que costaron los ingredientes, que
+              es lo único que esta orden le quita al negocio. El precio de carta
+              va arriba, en pequeño, como referencia de lo que se regaló. */}
+          {cortesia ? (
+            <>
+              <Row label="Valor en carta" value={money(subtotal)} />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: "10px 0 6px", paddingTop: 12, borderTop: "2px solid var(--line)" }}>
+                <span style={{ fontWeight: 800, fontSize: 17, color: "var(--navy)" }}>Costo en ingredientes</span>
+                <span style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 30, color: "oklch(0.45 0.14 300)" }}>{money(costInfo.cost)}</span>
+              </div>
+              <div style={{ fontSize: 12.5, color: "var(--muted)", lineHeight: 1.45, marginBottom: 16 }}>
+                {costInfo.sinReceta > 0
+                  ? `${costInfo.sinReceta} de ${cart.length} línea${cart.length === 1 ? "" : "s"} no tiene receta cargada: el costo real es mayor.`
+                  : "Se descuenta del inventario y cuenta como costo en la ganancia neta. No entra en el arqueo."}
+              </div>
+            </>
+          ) : (
+            <>
+              <Row label="Subtotal" value={money(subtotal)} />
+              {tipEnabled && tipAmt > 0 && <Row label={"Propina " + tipPct + "%"} value={money(tipAmt)} />}
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", margin: "10px 0 16px", paddingTop: 12, borderTop: "2px solid var(--line)" }}>
+                <span style={{ fontWeight: 800, fontSize: 18, color: "var(--navy)" }}>Total</span>
+                <span style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 30, color: "var(--navy)" }}>{money(total)}</span>
+              </div>
+            </>
+          )}
           {method === "efectivo" && recNum > 0 && (
             <div style={{ background: change >= 0 ? "var(--primary-soft)" : "oklch(0.94 0.05 25)", borderRadius: 14, padding: "12px 16px", marginBottom: 16, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <span style={{ fontWeight: 800, color: change >= 0 ? "var(--primary)" : "oklch(0.5 0.16 25)" }}>{change >= 0 ? "Cambio" : "Faltan"}</span>
               <span style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 22, color: change >= 0 ? "var(--primary)" : "oklch(0.5 0.16 25)" }}>{money(Math.abs(change))}</span>
             </div>
           )}
+          {cortesia && !notaOk && (
+            <div style={{ fontSize: 13, color: "oklch(0.55 0.16 25)", fontWeight: 800, marginBottom: 10, textAlign: "center" }}>
+              Escribe para quién es la cortesía.
+            </div>
+          )}
           <Btn kind="primary" size="lg" full disabled={!canCash} onClick={confirm} icon="check">
-            {method === "efectivo" ? "Confirmar pago" : "Cobrar con tarjeta"}
+            {cortesia ? "Registrar cortesía" : method === "efectivo" ? "Confirmar pago" : "Cobrar con tarjeta"}
           </Btn>
         </div>
       </div>
@@ -522,9 +633,18 @@ function SplitPay({ cart, subtotal, tipEnabled, onConfirm }) {
   );
 }
 
-export function PayScreen({ cart, orderType, table, tipEnabled, onBack, onConfirm }) {
+export function PayScreen({ cart, orderType, table, tipEnabled, menu, mods, ingredients, onBack, onConfirm }) {
   const subtotal = cart.reduce((s, l) => s + lineTotal(l), 0);
   const [mode, setMode] = useState("single");
+
+  /* Costo de los insumos de esta cuenta. Solo lo usa la cortesía, pero se
+     calcula siempre porque es barato y el hook no puede ir condicionado. Mismo
+     cálculo que hace el servidor al registrarla; aquí es solo para que el
+     cajero vea el número antes de confirmar. */
+  const costInfo = useMemo(
+    () => orderCost({ lines: cart }, menu || [], mods || {}, byId(ingredients || [])),
+    [cart, menu, mods, ingredients]
+  );
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", minHeight: 0 }}>
@@ -573,7 +693,7 @@ export function PayScreen({ cart, orderType, table, tipEnabled, onBack, onConfir
       </div>
       <div style={{ flex: 1, minHeight: 0 }}>
         {mode === "single" ? (
-          <SinglePay cart={cart} subtotal={subtotal} tipEnabled={tipEnabled} onConfirm={onConfirm} />
+          <SinglePay cart={cart} subtotal={subtotal} tipEnabled={tipEnabled} costInfo={costInfo} onConfirm={onConfirm} />
         ) : (
           <SplitPay cart={cart} subtotal={subtotal} tipEnabled={tipEnabled} onConfirm={onConfirm} />
         )}

@@ -23,6 +23,16 @@ export const ROLES = {
     desc: "Solo el tablero de barra (KDS): ve las comandas y las marca como listas.",
     nav: ["kds"],
   },
+  /* Quien surte la bodega. Entra a Inventario con las mismas manos que el
+     gerente —dar de alta insumos, registrar compras, ver costos— porque sin
+     precio de compra no puede cargar una factura, pero no toca la caja: ni
+     cobra, ni ve ventas, ni cierra turno. */
+  compras: {
+    label: "Compras",
+    color: "oklch(0.58 0.11 70)",
+    desc: "Solo Inventario: da de alta insumos, registra compras y ajustes, y ve costos. No entra a caja ni a ventas.",
+    nav: ["inventory"],
+  },
 };
 
 // Fuente de verdad para validar el rol que llega por API.

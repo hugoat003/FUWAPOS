@@ -75,13 +75,21 @@ red, y eso se diagnostica mal porque parece que el POS se rompió. Para probar n
 hace falta IP fija: el servidor escucha en todas las interfaces y al arrancar
 dice él mismo dónde lo ven las tablets.
 
-El día del montaje, en la mini PC:
+El día del montaje, en la mini PC (conectada ya a la wifi del local — la mini
+PC entra por WiFi, con IP fija 192.168.0.200):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File deploy\windows\detener.ps1
+powershell -ExecutionPolicy Bypass -File deploy\windows\fijar-ip-local.ps1
 copy deploy\env-local.example .env
 Start-ScheduledTask -TaskName "FUWA POS"
 ```
+
+`fijar-ip-local.ps1` (nuevo) le pone a la mini PC la IP fija 192.168.0.200 en
+el adaptador WiFi — pero solo funciona **estando ya asociada a la wifi real
+del local**, por la misma razón de siempre: una IP fija solo es válida dentro
+de la red para la que se configuró. Ponerla antes, en la oficina, dejaría la
+mini PC sin wifi ahí mismo.
 
 Y en la impresora de cocina, cambiar su IP a 192.168.0.201.
 

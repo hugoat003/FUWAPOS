@@ -265,6 +265,19 @@ export function OrderScreen({ cart, menu, mods, cats, areas, ingredients = [], t
     setModal({ product, cat: catById[product.cat], editLine: line });
   }
 
+  /* Mesa obligatoria en "Para aquí".
+
+     Antes se podía enviar y cobrar sin elegir mesa, y el pedido salía sin
+     destino: la comanda de cocina imprimía "Aquí" y el tablero de barra decía
+     "PARA LLEVAR" (solo mira si hay mesa), así que las dos estaciones se
+     contradecían y nadie sabía a dónde llevarlo.
+
+     El bloqueo solo aplica si hay mesas dibujadas en el mapa. Un local que
+     todavía no configuró el salón seguiría vendiendo igual que hoy en vez de
+     quedarse trabado sin manera de salir. */
+  const hayMesas = useMemo(() => areas.some((a) => (a.tables || []).length > 0), [areas]);
+  const faltaMesa = orderType === "Aquí" && !table && hayMesas;
+
   const subtotal = cart.reduce((s, l) => s + lineTotal(l), 0);
   const count = cart.reduce((s, l) => s + l.qty, 0);
   /* Líneas ya mandadas a preparar. Vienen de la cuenta del servidor, no del
@@ -276,7 +289,13 @@ export function OrderScreen({ cart, menu, mods, cats, areas, ingredients = [], t
   return (
     <div className="fuwa-split" style={{ display: "grid", gridTemplateColumns: "1fr 376px", height: "100%", minHeight: 0 }}>
       {/* ---- Menú ---- */}
-      <div style={{ display: "flex", flexDirection: "column", minHeight: 0, borderRight: "2px solid var(--line)" }}>
+      {/* minWidth: 0 es obligatorio aquí: por defecto un ítem de grid no se
+          encoge más allá del ancho natural de su contenido, y el carrusel de
+          categorías (nowrap) tiene uno enorme. Sin esto, la columna entera se
+          estira para caber esa fila y se lleva de encuentro el resto de la
+          pantalla — mismo motivo por el que minHeight: 0 ya estaba puesto
+          para el alto. */}
+      <div style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, borderRight: "2px solid var(--line)" }}>
         <div style={{ padding: "20px 26px 14px", flexShrink: 0 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, marginBottom: 16 }}>
             <h1 style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 26, color: "var(--navy)", margin: 0 }}>Tomar orden</h1>
@@ -292,12 +311,16 @@ export function OrderScreen({ cart, menu, mods, cats, areas, ingredients = [], t
               />
             </div>
           </div>
-          <div style={{ display: "flex", gap: 9, flexWrap: "wrap" }}>
-            <Pill active={activeCat === "all"} onClick={() => setActiveCat("all")}>
+          {/* Carrusel horizontal: en tablet angosta ("fuwa-split" apilado) las
+              categorías ya no envuelven a varias filas robándole alto al menú;
+              se arrastran hacia los lados. La pill que queda cortada en el
+              borde es la pista de que hay más. */}
+          <div className="fuwa-cat-scroll" style={{ display: "flex", gap: 9, flexWrap: "nowrap", overflowX: "auto" }}>
+            <Pill active={activeCat === "all"} onClick={() => setActiveCat("all")} style={{ flexShrink: 0, whiteSpace: "nowrap" }}>
               Todo
             </Pill>
             {cats.map((c) => (
-              <Pill key={c.id} active={activeCat === c.id} color={c.ink} onClick={() => setActiveCat(c.id)}>
+              <Pill key={c.id} active={activeCat === c.id} color={c.ink} onClick={() => setActiveCat(c.id)} style={{ flexShrink: 0, whiteSpace: "nowrap" }}>
                 <span style={{ marginRight: 6 }}>{c.icon}</span>
                 {c.name}
               </Pill>
@@ -316,7 +339,7 @@ export function OrderScreen({ cart, menu, mods, cats, areas, ingredients = [], t
       </div>
 
       {/* ---- Carrito / Ticket ---- */}
-      <div style={{ display: "flex", flexDirection: "column", minHeight: 0, background: "#fff" }}>
+      <div style={{ display: "flex", flexDirection: "column", minHeight: 0, minWidth: 0, background: "#fff" }}>
         <div style={{ padding: "20px 22px 14px", flexShrink: 0 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
             <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 20, color: "var(--navy)", display: "flex", alignItems: "center", gap: 9 }}>
@@ -358,30 +381,34 @@ export function OrderScreen({ cart, menu, mods, cats, areas, ingredients = [], t
               </button>
             ))}
           </div>
-          {/* Mesa asignada: solo aplica a "Para aquí"; sale en la comanda. */}
+          {/* Mesa asignada: solo aplica a "Para aquí"; sale en la comanda.
+              Compacto a propósito: en tablet vertical este bloque va justo
+              encima de la lista de productos del carrito, y cuanto más alto
+              ocupa, menos líneas del pedido se ven sin desplazar. */}
           {orderType === "Aquí" && (
             <button
               onClick={() => setTablePicker(true)}
               style={{
-                marginTop: 10,
+                marginTop: 8,
                 width: "100%",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                gap: 8,
-                padding: "12px 14px",
-                borderRadius: 14,
+                gap: 7,
+                padding: "8px 14px",
+                minHeight: 40,
+                borderRadius: 12,
                 cursor: "pointer",
                 fontFamily: "var(--ui)",
                 fontWeight: 800,
-                fontSize: 14.5,
-                border: "2px " + (table ? "solid var(--primary)" : "dashed var(--line)"),
-                background: table ? "var(--primary-soft)" : "#fff",
-                color: table ? "var(--primary)" : "var(--muted)",
+                fontSize: 13.5,
+                border: "2px " + (table ? "solid var(--primary)" : faltaMesa ? "solid oklch(0.72 0.16 70)" : "dashed var(--line)"),
+                background: table ? "var(--primary-soft)" : faltaMesa ? "oklch(0.96 0.05 85)" : "#fff",
+                color: table ? "var(--primary)" : faltaMesa ? "oklch(0.45 0.12 70)" : "var(--muted)",
                 transition: "all .12s ease",
               }}
             >
-              <Icon name="table" size={18} />
+              <Icon name={faltaMesa ? "alert" : "table"} size={16} />
               {table ? `Mesa ${table.label} · ${table.areaName}` : "Elegir mesa…"}
             </button>
           )}
@@ -424,6 +451,19 @@ export function OrderScreen({ cart, menu, mods, cats, areas, ingredients = [], t
         </div>
 
         <div style={{ borderTop: "2px solid var(--line)", padding: "18px 22px", flexShrink: 0 }}>
+          {/* A diferencia del faltante de inventario, esto sí frena: sin mesa el
+              pedido no tiene a dónde llegar. Las dos salidas están en el aviso
+              para que nadie se quede buscando cuál es. */}
+          {faltaMesa && (
+            <div style={{ display: "flex", gap: 10, background: "oklch(0.96 0.05 85)", border: "2px solid oklch(0.86 0.10 80)", borderRadius: 14, padding: "10px 14px", marginBottom: 12, color: "oklch(0.42 0.09 70)" }}>
+              <span style={{ flexShrink: 0, marginTop: 1 }}>
+                <Icon name="alert" size={17} />
+              </span>
+              <div style={{ fontSize: 12.5, lineHeight: 1.45 }}>
+                <b>Falta la mesa.</b> Elige a qué mesa va este pedido, o cámbialo a <b>Para llevar</b> si el cliente se lo lleva.
+              </div>
+            </div>
+          )}
           {/* Faltantes: se avisa para que alguien reponga, pero la venta sigue. */}
           {shortages.length > 0 && (
             <div style={{ display: "flex", gap: 10, background: "oklch(0.95 0.06 85)", border: "2px solid oklch(0.88 0.09 85)", borderRadius: 14, padding: "10px 14px", marginBottom: 12, color: "oklch(0.42 0.09 70)" }}>
@@ -452,7 +492,7 @@ export function OrderScreen({ cart, menu, mods, cats, areas, ingredients = [], t
                 kind={cart.length > 0 ? "primary" : "ghost"}
                 size="lg"
                 full
-                disabled={cart.length === 0 || enviando}
+                disabled={cart.length === 0 || enviando || faltaMesa}
                 onClick={onEnviar}
                 icon="bag"
               >
@@ -462,7 +502,7 @@ export function OrderScreen({ cart, menu, mods, cats, areas, ingredients = [], t
                   sentido y sin salida la mesa quedaría ocupada para siempre. La
                   acción pasa a ser descartar la cuenta. */}
               {totalCuenta > 0 ? (
-                <Btn kind={cart.length > 0 ? "ghost" : "primary"} size="lg" full onClick={onCheckout} icon="card">
+                <Btn kind={cart.length > 0 ? "ghost" : "primary"} size="lg" full disabled={faltaMesa} onClick={onCheckout} icon="card">
                   Cobrar · {money(totalCuenta)}
                 </Btn>
               ) : (
@@ -486,7 +526,7 @@ export function OrderScreen({ cart, menu, mods, cats, areas, ingredients = [], t
             </div>
           ) : (
             <>
-              <Btn kind="primary" size="lg" full disabled={cart.length === 0} onClick={onCheckout} icon="card">
+              <Btn kind="primary" size="lg" full disabled={cart.length === 0 || faltaMesa} onClick={onCheckout} icon="card">
                 Cobrar {count > 0 ? "· " + money(subtotal) : ""}
               </Btn>
               <div style={{ textAlign: "center", fontSize: 12, color: "var(--muted)", marginTop: 10 }}>El cliente paga antes de consumir · precios con impuestos incluidos</div>

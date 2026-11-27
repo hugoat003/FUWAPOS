@@ -13,7 +13,7 @@ import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  bootstrapDb, getFullState, getRev, KV_KEYS, kvGet, kvSet, kvUpdatedAt,
+  bootstrapDb, stateForRole, getRev, KV_KEYS, kvGet, kvSet, kvUpdatedAt,
   insertOrder, voidOrderTx, setOrderPrepTx, insertExpense, deleteExpenseTx,
   openShiftTx, closeShiftTx, reopenShiftTx, clearOpenShiftOrdersTx,
   listUsers, upsertUser, deleteUserTx, publicUser,
@@ -134,14 +134,14 @@ app.post("/api/logout", (req, res) => {
 });
 
 // ------------------------------------------------------------------ estado
-app.get("/api/state", (_req, res) => res.json(getFullState()));
+app.get("/api/state", (req, res) => res.json(stateForRole(req.user.role)));
 
 // Sync multi-tablet: barato si no hay cambios ({rev}), completo si los hay.
 app.get("/api/sync", (req, res) => {
   const since = Number(req.query.since) || 0;
   const rev = getRev();
   if (rev === since) return res.json({ rev });
-  res.json(getFullState());
+  res.json(stateForRole(req.user.role));
 });
 
 /* Tablero del dueño. Pensado para consultarse desde el celular por Tailscale:
@@ -278,15 +278,18 @@ app.post("/api/orders/clear", adminOnly, (req, res) => {
   res.json({ ok: true, cobradas: out.cobradas, abiertas: out.abiertas, rev: getRev() });
 });
 
-// -------------------------------------------------------------- inventario
-// Las existencias viajan en /api/state y /api/sync; aquí solo el kardex y las
-// mutaciones. Editar ingredientes es cosa del gerente; registrar entradas y
-// mermas lo hace cualquier cajero (es parte de la operación diaria).
+/* -------------------------------------------------------------- inventario
+   Las existencias viajan en /api/state y /api/sync; aquí solo el kardex y las
+   mutaciones. Editar ingredientes es cosa del gerente y de Compras, que existe
+   justo para eso; registrar mermas lo hace cualquier cajero (es parte de la
+   operación diaria). */
+const inventarioOnly = roleAny("admin", "compras");
+
 app.get("/api/stock/moves", (req, res) => {
   res.json(listStockMoves(Math.min(Number(req.query.limit) || 300, 2000)));
 });
 
-app.post("/api/ingredients", adminOnly, (req, res) => {
+app.post("/api/ingredients", inventarioOnly, (req, res) => {
   const b = req.body || {};
   if (!String(b.name || "").trim()) return res.status(400).json({ error: "falta el nombre" });
   // El contenido del empaque divide al precio para sacar el costo por unidad
@@ -299,7 +302,7 @@ app.post("/api/ingredients", adminOnly, (req, res) => {
   res.json({ ingredient: out.ingredient, rev: getRev() });
 });
 
-app.delete("/api/ingredients/:id", adminOnly, (req, res) => {
+app.delete("/api/ingredients/:id", inventarioOnly, (req, res) => {
   const out = archiveIngredientTx(req.params.id);
   if (out.error) return res.status(404).json(out);
   res.json({ ok: true, rev: getRev() });
@@ -308,10 +311,10 @@ app.delete("/api/ingredients/:id", adminOnly, (req, res) => {
 app.post("/api/stock/moves", (req, res) => {
   const b = req.body || {};
   if (!b.ingredientId) return res.status(400).json({ error: "falta el ingrediente" });
-  // Compras y ajustes cambian el valor del inventario: solo el gerente. Al
+  // Compras y ajustes cambian el valor del inventario: gerente y Compras. Al
   // cajero se le deja la merma, que es lo que necesita durante su turno.
-  if (req.user.role !== "admin" && b.reason !== "merma") {
-    return res.status(403).json({ error: "solo el gerente registra compras y ajustes" });
+  if (!["admin", "compras"].includes(req.user.role) && b.reason !== "merma") {
+    return res.status(403).json({ error: "no tienes permiso para registrar compras y ajustes" });
   }
   const out = adjustStockTx(b, req.user.name);
   if (out.error) return res.status(400).json(out);
@@ -336,7 +339,7 @@ app.delete("/api/expenses/:id", (req, res) => {
 app.post("/api/shifts/open", (req, res) => {
   const out = openShiftTx((req.body || {}).openingCash);
   if (out.error) return res.status(409).json(out); // otra tablet ya abrió
-  res.json({ state: getFullState() });
+  res.json({ state: stateForRole(req.user.role) });
 });
 
 app.post("/api/shifts/close", (req, res) => {
@@ -345,13 +348,13 @@ app.post("/api/shifts/close", (req, res) => {
   if (out.error) return res.status(409).json(out);
   // `cuentasAbiertas`: mesas que quedaron sin cobrar. No impiden cerrar (su
   // dinero entra al turno siguiente), pero la pantalla debe avisarlo.
-  res.json({ state: getFullState(), cuentasAbiertas: out.cuentasAbiertas });
+  res.json({ state: stateForRole(req.user.role), cuentasAbiertas: out.cuentasAbiertas });
 });
 
 app.post("/api/shifts/:id/reopen", adminOnly, (req, res) => {
   const out = reopenShiftTx(req.params.id);
   if (out.error) return res.status(409).json(out);
-  res.json({ state: getFullState() });
+  res.json({ state: stateForRole(req.user.role) });
 });
 
 // ---------------------------------------------------------------- empleados
@@ -402,7 +405,7 @@ app.post("/api/restore", adminOnly, (req, res) => {
     return res.status(400).json({ error: "respaldo inválido" });
   }
   importLegacyData(data, { wipe: true });
-  res.json({ state: getFullState() });
+  res.json({ state: stateForRole(req.user.role) });
 });
 
 // ------------------------------------------------- app compilada (producción)

@@ -2,7 +2,7 @@
 import { Icon } from "../components/Icon.jsx";
 import { Mascot } from "../components/Mascot.jsx";
 import { Btn } from "../components/ui.jsx";
-import { money, lineTotal } from "../lib/format.js";
+import { money, lineTotal, esCortesia } from "../lib/format.js";
 
 function TRow({ label, value }) {
   return (
@@ -85,6 +85,7 @@ export function printDoc(which, onDone) {
 // ---------- Ticket del cliente (presentacional, reutilizable) ----------
 export function ReceiptTicket({ order }) {
   const split = order.payment.split;
+  const cortesia = esCortesia(order.payment);
   return (
     <div className="fuwa-ticket" style={{ width: 340, background: "#fff", borderRadius: 18, padding: "26px 26px 30px", boxShadow: "0 20px 50px -22px rgba(40,44,60,.4)", position: "relative" }}>
       <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, paddingBottom: 16, borderBottom: "2px dashed var(--line)" }}>
@@ -124,13 +125,28 @@ export function ReceiptTicket({ order }) {
       </div>
 
       <div style={{ borderTop: "2px dashed var(--line)", marginTop: 8, paddingTop: 12 }}>
-        <TRow label="Subtotal" value={money(order.payment.subtotal)} />
-        {order.payment.tip > 0 && <TRow label={"Propina"} value={money(order.payment.tip)} />}
-        <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, fontSize: 17, color: "var(--navy)", margin: "6px 0" }}>
-          <span>TOTAL</span>
-          <span>{money(order.payment.total)}</span>
-        </div>
-        {split ? (
+        {/* Una cortesía no se cobró: el bloque de totales sería una fila de
+            ceros. Se sustituye por el comprobante de lo que se regaló. */}
+        {cortesia ? (
+          <>
+            <TRow label="Valor en carta" value={money(order.payment.courtesy?.value || 0)} />
+            <div style={{ textAlign: "center", margin: "12px 0 4px" }}>
+              <div style={{ fontWeight: 800, fontSize: 17, color: "oklch(0.45 0.14 300)", letterSpacing: 1 }}>CORTESÍA</div>
+              <div style={{ fontSize: 12.5, color: "var(--muted)", fontWeight: 700 }}>consumo de personal</div>
+              {order.payment.courtesy?.note && <div style={{ fontSize: 13, color: "var(--ink)", marginTop: 6 }}>{order.payment.courtesy.note}</div>}
+            </div>
+          </>
+        ) : (
+          <>
+            <TRow label="Subtotal" value={money(order.payment.subtotal)} />
+            {order.payment.tip > 0 && <TRow label={"Propina"} value={money(order.payment.tip)} />}
+            <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, fontSize: 17, color: "var(--navy)", margin: "6px 0" }}>
+              <span>TOTAL</span>
+              <span>{money(order.payment.total)}</span>
+            </div>
+          </>
+        )}
+        {cortesia ? null : split ? (
           <div style={{ marginTop: 6 }}>
             <div style={{ fontSize: 12.5, fontWeight: 800, color: "var(--navy)", marginBottom: 4 }}>Pago dividido</div>
             {order.payment.parts.map((p, i) => (
@@ -149,9 +165,19 @@ export function ReceiptTicket({ order }) {
       </div>
 
       <div style={{ textAlign: "center", marginTop: 18, fontSize: 12, color: "var(--muted)", lineHeight: 1.5 }}>
-        ¡Gracias por tu visita! 🤍
-        <br />
-        ふわふわ — suave como una nube
+        {cortesia ? (
+          <>
+            Autorizó: {order.cashier || "Barista"}
+            <br />
+            ふわふわ — suave como una nube
+          </>
+        ) : (
+          <>
+            ¡Gracias por tu visita! 🤍
+            <br />
+            ふわふわ — suave como una nube
+          </>
+        )}
       </div>
     </div>
   );

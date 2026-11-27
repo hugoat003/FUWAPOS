@@ -3,7 +3,7 @@
    servidor SQLite vía useServerData (con sync multi-tablet y outbox offline);
    la config (menú, opciones, categorías, apariencia) usa usePersistentState
    contra la tabla kv del servidor con caché en localStorage. */
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Icon } from "./components/Icon.jsx";
 import { Logo, Mascot } from "./components/Mascot.jsx";
 import { Login } from "./auth/Login.jsx";
@@ -11,7 +11,8 @@ import { ROLES } from "./auth/users.js";
 import { Avatar } from "./auth/Avatar.jsx";
 import { OrderScreen } from "./screens/OrderScreen.jsx";
 import { PayScreen } from "./screens/PayScreen.jsx";
-import { Receipt, PrintDocs, printDoc } from "./screens/Receipt.jsx";
+import { Receipt } from "./screens/Receipt.jsx";
+import { Btn, overlay, sheet } from "./components/ui.jsx";
 import { MenuEditor } from "./screens/MenuEditor.jsx";
 import { HistoryScreen } from "./screens/HistoryScreen.jsx";
 import { SummaryScreen } from "./screens/SummaryScreen.jsx";
@@ -28,7 +29,7 @@ import { CloseShiftScreen } from "./screens/CloseShiftScreen.jsx";
 import { usePersistentState, reloadConfig } from "./lib/storage.js";
 import { useServerData } from "./lib/serverData.js";
 import { apiLogout, getToken, onAuthExpired, isOnline, onConnectionChange } from "./lib/api.js";
-import { availableCashNow } from "./lib/format.js";
+import { availableCashNow, money } from "./lib/format.js";
 import { PRODUCTS, MOD_GROUPS, CATEGORIES, AREAS } from "./data.js";
 
 /* Apariencia e impresión, antes configurables desde el panel de Tweaks.
@@ -50,10 +51,31 @@ const TIP_ENABLED = true;
 const BACKUP_STALE_DAYS = 2;
 const daysSince = (ts) => (ts ? (Date.now() - ts) / 86400000 : Infinity);
 
+/* Los grupos de opciones guardados sustituyen por completo a los de fábrica, así
+   que una tablet con datos viejos se queda sin los grupos añadidos después y sus
+   productos salen sin opciones. Reponemos del catálogo de fábrica sólo los
+   grupos que algún producto pide, para no resucitar los que se borraron a
+   propósito (el editor ya impide borrar uno que esté en uso). */
+function withReferencedDefaults(stored, menu) {
+  const next = { ...stored };
+  menu.forEach((p) =>
+    (p.mods || []).forEach((id) => {
+      if (!next[id] && MOD_GROUPS[id]) next[id] = MOD_GROUPS[id];
+    })
+  );
+  return next;
+}
+
 export default function App() {
   const [view, setView] = useState("order");
   const [menu, setMenu] = usePersistentState("fuwa_menu", PRODUCTS);
-  const [mods, setMods] = usePersistentState("fuwa_mods", MOD_GROUPS);
+  const [storedMods, setStoredMods] = usePersistentState("fuwa_mods", MOD_GROUPS);
+  const mods = useMemo(() => withReferencedDefaults(storedMods, menu), [storedMods, menu]);
+  const setMods = (updater) =>
+    setStoredMods((prev) => {
+      const base = withReferencedDefaults(prev, menu);
+      return typeof updater === "function" ? updater(base) : updater;
+    });
   const [cats, setCats] = usePersistentState("fuwa_cats", CATEGORIES);
   const [areas, setAreas] = usePersistentState("fuwa_areas", AREAS);
   const [user, setUser] = usePersistentState("fuwa_user", null);
@@ -62,7 +84,8 @@ export default function App() {
   const [orderType, setOrderType] = useState("Aquí");
   const [table, setTable] = useState(null); // mesa asignada a la orden en curso {id, label, areaId, areaName}
   const [lastOrder, setLastOrder] = useState(null);
-  const [printTarget, setPrintTarget] = useState(null); // orden a reimprimir desde Historial
+  const [reprintAsk, setReprintAsk] = useState(null); // orden a reimprimir, esperando el "sí"
+  const [reprinting, setReprinting] = useState(false);
   const [backupDismissed, setBackupDismissed] = useState(false);
   const [online, setOnlineUi] = useState(isOnline());
 
@@ -101,14 +124,6 @@ export default function App() {
     const size = PAPER_PAGE[PAPER] || PAPER_PAGE["80"];
     el.textContent = `@media print { @page { size: ${size}; margin: ${PAPER === "carta" ? "12mm" : "0"}; } }`;
   }, []);
-
-  // Reimpresión de una orden vieja: cuando se fija el objetivo y ya está montado
-  // en el DOM (PrintDocs), se dispara la impresión y se limpia al terminar.
-  useEffect(() => {
-    if (!printTarget) return;
-    const id = requestAnimationFrame(() => printDoc("receipt", () => setPrintTarget(null)));
-    return () => cancelAnimationFrame(id);
-  }, [printTarget]);
 
   /* Si la vista actual no está permitida para el rol, se rebota a su pantalla
      de inicio. No puede ser "order" fijo: el rol Barra no tiene acceso a Orden
@@ -341,9 +356,30 @@ export default function App() {
     if (await data.reopenShift(shiftId)) setView("order");
   }
 
-  // Reimprime el recibo de una orden ya cobrada (turno actual o archivado).
+  /* Reimprime el recibo de una orden ya cobrada (turno actual o archivado).
+     Primero se pide confirmación en un modal propio; al confirmar, el ticket
+     sale por la impresora de caja vía la cola del servidor, igual que el
+     original. Ya no se abre el diálogo de impresión del navegador. */
   function reprintOrder(order) {
-    setPrintTarget(order);
+    setReprintAsk(order);
+  }
+  async function confirmReprint() {
+    const o = reprintAsk;
+    if (!o || reprinting) return;
+    setReprinting(true);
+    try {
+      await data.reprintOrder(o.id);
+      setAviso(`Reimprimiendo orden #${o.number}`);
+      setReprintAsk(null);
+    } catch (e) {
+      window.alert(
+        e && e.offline
+          ? "Sin conexión con el servidor: no se pudo mandar la reimpresión."
+          : `No se pudo reimprimir: ${(e && e.message) || "error desconocido"}`
+      );
+    } finally {
+      setReprinting(false);
+    }
   }
 
   function login(u) {
@@ -498,6 +534,11 @@ export default function App() {
   const role = ROLES[user.role] || ROLES.cajero;
   const NAV = ALL_NAV.filter((n) => role.nav.includes(n.id));
   const canManage = user.role === "admin";
+  /* Inventario tiene su propio permiso: Compras existe justo para eso y
+     necesita las mismas manos que el gerente ahí dentro (alta de insumos,
+     compras, costos) sin heredar nada de caja. El cajero se queda como estaba:
+     entra, pero solo a registrar mermas. */
+  const canManageInventory = canManage || user.role === "compras";
   // Vista efectiva: si el rol no la permite, un efecto ya la corrige; mientras
   // tanto se renderiza su pantalla de inicio para no mostrar nada no autorizado.
   const safeView = role.nav.includes(navActive) ? view : role.nav[0];
@@ -670,19 +711,30 @@ export default function App() {
             ))}
           {safeView === "kds" && <KdsScreen orders={kds} shiftOpen={shift.open} onSetPrep={data.setOrderPrep} />}
           {/* En una cuenta se cobra TODO lo vivo: lo ya enviado más lo que
-              quede en el carrito. Lo anulado no entra. */}
+              quede en el carrito. Lo anulado no entra.
+
+              menu/mods/ingredients no son para cobrar: son para costear una
+              cortesía al personal y enseñar el número antes de confirmarla. */}
           {safeView === "pay" && (
             <PayScreen
               cart={account ? [...account.lines.filter((l) => !l.voided), ...cart] : cart}
               orderType={orderType}
               table={table}
               tipEnabled={TIP_ENABLED}
+              menu={menu}
+              mods={mods}
+              ingredients={ingredients}
               onBack={() => setView("order")}
               onConfirm={confirmPayment}
             />
           )}
           {safeView === "receipt" && lastOrder && <Receipt order={lastOrder} onNew={newOrder} />}
-          {safeView === "history" && <HistoryScreen orders={orders} shiftHistory={shiftHistory} onVoid={voidOrder} onReprint={reprintOrder} onReopenShift={canManage ? reopenShift : null} />}
+          {/* Los turnos anteriores son del gerente. El cajero ve su turno y nada
+              más: el historial completo enseña las ventas y el arqueo de días
+              en los que ni siquiera trabajó. El servidor tampoco se los manda
+              (stateForRole), así que esto solo evita el parpadeo con datos que
+              quedaran en caché de una sesión de gerente en la misma tablet. */}
+          {safeView === "history" && <HistoryScreen orders={orders} shiftHistory={canManage ? shiftHistory : []} onVoid={voidOrder} onReprint={reprintOrder} onReopenShift={canManage ? reopenShift : null} />}
           {safeView === "closeshift" && <CloseShiftScreen shiftOpen={shift.open} openingCash={shift.openingCash} orders={orders} expenses={expenses} onCloseShift={closeShift} />}
           {safeView === "expenses" && (
             <ExpensesScreen
@@ -697,7 +749,7 @@ export default function App() {
           {safeView === "inventory" && (
             <InventoryScreen
               ingredients={ingredients}
-              canManage={canManage}
+              canManage={canManageInventory}
               onSaveIngredient={saveIngredient}
               onDeleteIngredient={data.deleteIngredient}
               onAdjustStock={data.adjustStock}
@@ -711,8 +763,29 @@ export default function App() {
         </div>
       </main>
 
-      {/* Documentos para reimprimir una orden vieja (ocultos salvo al imprimir). */}
-      <PrintDocs order={printTarget} />
+      {/* Confirmación de reimpresión. */}
+      {reprintAsk && (
+        <div onClick={() => !reprinting && setReprintAsk(null)} style={overlay}>
+          <div onClick={(e) => e.stopPropagation()} style={{ ...sheet, maxWidth: 420, padding: "26px 26px 22px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
+              <Icon name="print" size={26} />
+              <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 22, color: "var(--navy)" }}>¿Seguro que quieres reimprimir?</div>
+            </div>
+            <div style={{ fontSize: 15, color: "var(--muted)", marginBottom: 22 }}>
+              Se imprimirá de nuevo el ticket de la orden #{reprintAsk.number}
+              {reprintAsk.payment && !reprintAsk.payment.courtesy ? ` (${money(reprintAsk.payment.total || 0)})` : ""}.
+            </div>
+            <div style={{ display: "flex", gap: 12, justifyContent: "flex-end" }}>
+              <Btn kind="ghost" size="md" onClick={() => setReprintAsk(null)} disabled={reprinting}>
+                Cancelar
+              </Btn>
+              <Btn kind="primary" size="md" icon="print" onClick={confirmReprint} disabled={reprinting}>
+                {reprinting ? "Enviando…" : "Sí, reimprimir"}
+              </Btn>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

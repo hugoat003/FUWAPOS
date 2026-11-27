@@ -18,10 +18,29 @@
 
 import { round3 } from "./recipe.js";
 
-// Unidades en las que puede vivir un ingrediente. kg, L y oz NO están aquí a
-// propósito: son formas de comprar, no de gastar, y ahora tienen su propio
-// lugar como unidad de compra.
-export const BASE_UNITS = ["g", "ml", "pza"];
+/* Unidades en las que puede vivir un ingrediente. kg y L NO están aquí a
+   propósito: son formas de comprar, no de gastar, y tienen su propio lugar
+   como unidad de compra.
+
+   La onza sí está, en sus dos formas, porque en FUWA sí se gasta en onzas: la
+   carta está impresa en onzas (12 onz, 16 onz) y la báscula del barista pesa
+   en onzas. Son DOS unidades distintas y separadas a propósito — `oz` pesa
+   28.35 g y `fl oz` mide 29.57 ml — porque un ingrediente que se sirve no se
+   puede convertir a uno que se pesa sin conocer su densidad, y la app no la
+   conoce. Cada una vive en su propio universo de conversión, igual que g y ml. */
+export const BASE_UNITS = ["g", "ml", "pza", "oz", "fl oz"];
+
+/* Cómo se nombra cada unidad base en los selectores. "oz" y "fl oz" son las
+   únicas que necesitan aclaración: puestas una junto a otra sin etiqueta, la
+   elección se vuelve una adivinanza y equivocarse deja las recetas midiendo
+   otra cosa (y esa unidad ya no se puede cambiar después). */
+export const BASE_UNIT_LABELS = {
+  g: "g",
+  ml: "ml",
+  pza: "pza",
+  oz: "oz (peso)",
+  "fl oz": "fl oz (líquido)",
+};
 
 /* Presets de compra por unidad base.
 
@@ -30,9 +49,10 @@ export const BASE_UNITS = ["g", "ml", "pza"];
    multiplicativo que se suma compra tras compra. El redondeo del resultado sí
    es inofensivo, porque es de media cero.
 
-   La ambigüedad de la onza se resuelve por construcción: la onza de peso solo
-   aparece bajo `g` y la líquida solo bajo `ml`, así que nunca conviven en la
-   misma lista y el usuario jamás tiene que saber que existen dos. */
+   La ambigüedad de la onza se resuelve por construcción: cada lista pertenece a
+   un solo universo —peso o volumen— así que la onza de peso y la líquida nunca
+   conviven dentro de la misma lista de empaques. Al ELEGIR la unidad base sí
+   aparecen las dos juntas, y ahí las distingue BASE_UNIT_LABELS. */
 export const PURCHASE_PRESETS = {
   g: [
     { unit: "g", label: "gramo", factor: 1 },
@@ -51,6 +71,23 @@ export const PURCHASE_PRESETS = {
     { unit: "pza", label: "pieza", factor: 1 },
     { unit: "docena", label: "docena", factor: 12 },
   ],
+  /* Onza de PESO. Los factores se escriben como división en vez de la constante
+     ya calculada para que se vea de dónde salen y no haya un decimal tecleado a
+     mano que nadie pueda verificar. 1 lb = 16 oz y 1 oz = 28.349523125 g son
+     exactos por definición; el resto sale de ahí. */
+  oz: [
+    { unit: "oz", label: "onza", factor: 1 },
+    { unit: "lb", label: "libra", factor: 16 },
+    { unit: "kg", label: "kilo", factor: 1000 / 28.349523125 },
+    { unit: "g", label: "gramo", factor: 1 / 28.349523125 },
+  ],
+  // Onza LÍQUIDA estadounidense. 1 gal = 128 fl oz y 1 fl oz = 29.5735295625 ml.
+  "fl oz": [
+    { unit: "fl oz", label: "onza líquida", factor: 1 },
+    { unit: "gal", label: "galón", factor: 128 },
+    { unit: "L", label: "litro", factor: 1000 / 29.5735295625 },
+    { unit: "ml", label: "mililitro", factor: 1 / 29.5735295625 },
+  ],
 };
 
 // Chuleta que se muestra junto al campo de contenido personalizado, para no
@@ -59,6 +96,8 @@ export const CHULETA = {
   g: "1 lb = 453.59 g · 1 kg = 1000 g · 1 oz = 28.35 g",
   ml: "1 L = 1000 ml · 1 galón = 3785.41 ml · 1 fl oz = 29.57 ml",
   pza: "El contenido es cuántas piezas trae el empaque",
+  oz: "1 lb = 16 oz · 1 kg = 35.27 oz · 1 oz = 28.35 g",
+  "fl oz": "1 galón = 128 fl oz · 1 L = 33.81 fl oz · 1 fl oz = 29.57 ml",
 };
 
 export const presetsFor = (baseUnit) => PURCHASE_PRESETS[baseUnit] || PURCHASE_PRESETS.g;

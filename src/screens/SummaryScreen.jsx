@@ -4,7 +4,7 @@ import { Icon } from "../components/Icon.jsx";
 import { Mascot } from "../components/Mascot.jsx";
 import { Kpi, DashCard } from "../components/ui.jsx";
 import { ProfitCard } from "../components/ProfitCard.jsx";
-import { money, fmtHour, lineTotal } from "../lib/format.js";
+import { money, fmtHour, lineTotal, esCortesia, courtesyFromOrders } from "../lib/format.js";
 import { computeProfit } from "../lib/profit.js";
 
 // Períodos disponibles para el reporte.
@@ -146,7 +146,12 @@ export function SummaryScreen({ orders, expenses = [], cats, shiftHistory = [], 
   );
 
   const stats = useMemo(() => {
-    const validOrders = periodOrders.filter((o) => !o.voided);
+    /* Las cortesías salen de TODAS las estadísticas de venta, no solo de los
+       totales. Sus importes ya son cero, pero las líneas conservan su precio de
+       carta: contarlas metía en "Top productos" y "Ventas por categoría" un
+       dinero que nunca entró, y en "Ticket promedio" una orden de Q0 que
+       arrastraba el promedio hacia abajo. Se resumen aparte, más abajo. */
+    const validOrders = periodOrders.filter((o) => !o.voided && !esCortesia(o.payment));
     let sales = 0,
       tips = 0,
       cash = 0,
@@ -219,10 +224,14 @@ export function SummaryScreen({ orders, expenses = [], cats, shiftHistory = [], 
     return { sales, tips, cash, card, cashN, cardN, byCat, byHour, total, count, avg: count ? total / count : 0, items, top, byCashier };
   }, [periodOrders, cats, compactedShifts]);
 
+  // Lo regalado al personal en el período. Va por su cuenta: no es venta, pero
+  // su costo sí está dentro de la ganancia neta de arriba.
+  const cortesias = useMemo(() => courtesyFromOrders(periodOrders), [periodOrders]);
+
   const periodLabel = PERIODS.find((p) => p.id === period).label;
 
   // ---- estado vacío ----
-  if (stats.count === 0 && periodExpenses.length === 0) {
+  if (stats.count === 0 && periodExpenses.length === 0 && cortesias.count === 0) {
     return (
       <div style={{ height: "100%", overflowY: "auto", padding: "22px 32px 40px", display: "flex", flexDirection: "column" }}>
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 16, flexWrap: "wrap", marginBottom: 20 }}>
@@ -262,6 +271,11 @@ export function SummaryScreen({ orders, expenses = [], cats, shiftHistory = [], 
         <Kpi icon="star" label="Ticket promedio" value={money(stats.avg)} />
         <Kpi icon="note" label="Propinas" value={money(stats.tips)} />
         <Kpi icon="trash" label="Gastos del turno" value={money(expensesTotal)} />
+        {/* Solo si hubo: un cero permanente en el tablero es ruido. El número
+            grande es el costo, que es lo que de verdad salió del negocio. */}
+        {cortesias.count > 0 && (
+          <Kpi icon="users" label={`Cortesías · ${money(cortesias.value)} en carta`} value={money(cortesias.cost)} />
+        )}
         <Kpi
           icon="report"
           label={profit.net >= 0 ? "Ganancia neta" : "Pérdida"}

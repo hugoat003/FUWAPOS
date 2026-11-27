@@ -10,6 +10,7 @@
    salir igual que cuando se generó, aunque la orden ya se haya editado. */
 
 import { Ticket, COLS_80 } from "./escpos.js";
+import { FUWA_LOGO } from "./logo.js";
 
 const Q = (n) => "Q" + (Math.round((Number(n) || 0) * 100) / 100).toFixed(2);
 
@@ -47,10 +48,15 @@ export function buildComanda(p) {
     t.bold(true).size(0x01);
     t.line((p.cancelacion ? "NO HACER: " : "") + l.qty + " x " + l.name);
     t.size(0x00).bold(false);
+    /* Línea derivada: son opciones de otro plato que se preparan aquí. Sin esta
+       referencia salen como un item suelto y nadie sabe con qué van. */
+    if (l.parentName) t.wrap("para: " + l.parentName, 4);
     const sub = subtitulo(l);
     if (sub) t.wrap(sub, 4);
-    // La nota va destacada: es donde vienen las alergias y los "sin cebolla".
-    if (l.note) t.bold(true).wrap(">> " + l.note, 4).bold(false);
+    /* La nota va destacada: es donde vienen las alergias y los "sin cebolla".
+       En una línea derivada se aclara de qué plato viene, porque ahí la nota se
+       escribió para el pedido entero y no para esta opción suelta. */
+    if (l.note) t.bold(true).wrap((l.parentName ? "nota de " + l.parentName + ": " : ">> ") + l.note, 4).bold(false);
     t.line();
   }
 
@@ -66,7 +72,8 @@ export function buildComanda(p) {
 export function buildTicket(p) {
   const t = new Ticket(COLS_80);
 
-  t.align("center").bold(true).size(0x11).line(p.business || "FUWA").size(0x00);
+  t.align("center").raster(FUWA_LOGO).feed(1);
+  t.bold(true).size(0x11).line(p.business || "FUWA").size(0x00);
   if (p.tagline) t.line(p.tagline);
   if (p.address) t.wrap(p.address);
   if (p.nit) t.line("NIT: " + p.nit);
@@ -88,6 +95,23 @@ export function buildTicket(p) {
   }
 
   t.rule();
+
+  /* Una cortesía no se cobró, así que el papel no puede leerse como un recibo:
+     un "TOTAL Q0.00" seguido de "Gracias por su visita" es un comprobante de
+     nada. Lo que sí sirve es dejar constancia de qué se regaló, cuánto valía en
+     carta y a quién se le dio, para que el gerente pueda cuadrarlo después. */
+  if (p.courtesy) {
+    t.row("Valor en carta", Q(p.courtesy.value || 0));
+    t.feed(1);
+    t.align("center").bold(true).size(0x01).line("CORTESIA").size(0x00);
+    t.line("consumo de personal").bold(false);
+    if (p.courtesy.note) t.feed(1).wrap(p.courtesy.note);
+    t.feed(1).align("left").row("Autorizo", p.cashier || "");
+    t.feed(1).align("center");
+    if (p.footer) t.wrap(p.footer);
+    return t.cut().build(); // sin cajón: no entró dinero
+  }
+
   t.row("Subtotal", Q(p.subtotal));
   if (p.tip > 0) t.row("Propina", Q(p.tip));
   t.bold(true).size(0x01).row("TOTAL", Q(p.total)).size(0x00).bold(false);

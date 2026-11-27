@@ -40,7 +40,14 @@ if (Test-Path $EnvFile) {
   $m = Select-String -Path $EnvFile -Pattern '^\s*PORT\s*=\s*(\d+)' -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($m) { $Puerto = $m.Matches[0].Groups[1].Value }
 }
-$Url = "http://localhost:$Puerto"
+<#
+  127.0.0.1 y no "localhost": el servidor escucha en 0.0.0.0, que es solo IPv4,
+  y en Windows "localhost" resuelve primero a ::1 (IPv6). La sonda de salud se
+  quedaba colgada contra un puerto que nadie atiende hasta agotar el tiempo, las
+  60 veces, y el arranque terminaba escribiendo "el servidor no respondió en
+  60 s" y sin abrir la app — con el servidor perfectamente vivo todo el rato.
+#>
+$Url = "http://127.0.0.1:$Puerto"
 
 # --- node: puede no estar en el PATH de la tarea programada ---
 $Node = (Get-Command node -ErrorAction SilentlyContinue).Source

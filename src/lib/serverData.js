@@ -268,6 +268,12 @@ export function useServerData(currentUser) {
     return apiFetch("/api/backup/ahora", { method: "POST" });
   }, []);
 
+  /* Reimpresión del ticket por la impresora de caja (cola del servidor), sin
+     el diálogo de impresión del navegador. Lanza si el servidor no la acepta. */
+  const reprintOrder = useCallback(async (orderId) => {
+    return apiFetch(`/api/orders/${encodeURIComponent(orderId)}/reimprimir`, { method: "POST" });
+  }, []);
+
   const discardAccount = useCallback(
     async (orderId, reason) => {
       await apiFetch(`/api/orders/${encodeURIComponent(orderId)}/void`, { method: "POST", body: { reason } });
@@ -581,6 +587,7 @@ export function useServerData(currentUser) {
     backupEstado,
     backupAhora,
     voidOrder,
+    reprintOrder,
     setOrderPrep,
     addExpense,
     removeExpense,

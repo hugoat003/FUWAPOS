@@ -96,10 +96,27 @@ function Ticket({ order, ahora, onAvanzar, onRetroceder }) {
                   </span>
                 )}
               </div>
-              {sub && <div style={{ fontSize: 13, color: "var(--muted)", paddingLeft: 34 }}>{sub}</div>}
-              {l.note && (
-                <div style={{ fontSize: 13, fontWeight: 800, color: "oklch(0.5 0.16 25)", paddingLeft: 34, marginTop: 2 }}>⚠ {l.note}</div>
+              {/* Viene incluido en un plato que se prepara en cocina: el
+                  barista tiene que saber con qué sale para que la mesa reciba
+                  el desayuno y su café juntos. */}
+              {l.parentName && (
+                <div style={{ fontSize: 13, fontWeight: 800, color: "var(--gold)", paddingLeft: 34 }}>
+                  va con {l.parentName}
+                </div>
               )}
+              {sub && <div style={{ fontSize: 13, color: "var(--muted)", paddingLeft: 34 }}>{sub}</div>}
+              {/* La nota se escribió para el pedido entero, así que llega a las
+                  dos estaciones: "poco azúcar" es del café aunque el café venga
+                  con un desayuno. En la derivada se dice de quién es la nota,
+                  porque un "sin frijol" a secas en barra no significa nada. */}
+              {l.note &&
+                (l.parentName ? (
+                  <div style={{ fontSize: 12.5, color: "var(--muted)", paddingLeft: 34, marginTop: 2 }}>
+                    nota de {l.parentName}: {l.note}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: 13, fontWeight: 800, color: "oklch(0.5 0.16 25)", paddingLeft: 34, marginTop: 2 }}>⚠ {l.note}</div>
+                ))}
             </div>
           );
         })}

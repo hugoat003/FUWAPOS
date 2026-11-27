@@ -1,7 +1,7 @@
 /* FUWA POS — cálculos compartidos para la pantalla Reportes y el PDF.
    Misma semántica que el dashboard (SummaryScreen): solo órdenes no anuladas,
    y los pagos divididos reparten el total entre métodos vía payment.parts. */
-import { money } from "./format.js";
+import { money, esCortesia, courtesyFromOrders } from "./format.js";
 
 // Órdenes/gastos del turno actual + todos los turnos archivados.
 export function combineOrders(orders, shiftHistory) {
@@ -39,7 +39,9 @@ export function filterByRange(items, from, to) {
 
 // KPIs del período (mismos criterios que el useMemo de SummaryScreen).
 export function computeKpis(orders, expenses) {
-  const valid = orders.filter((o) => !o.voided);
+  // Las cortesías no son ventas: fuera del conteo, del total y del promedio.
+  // Su resumen sale aparte en `courtesy`.
+  const valid = orders.filter((o) => !o.voided && !esCortesia(o.payment));
   let tips = 0,
     cash = 0,
     card = 0;
@@ -66,7 +68,10 @@ export function computeKpis(orders, expenses) {
     card,
     expensesTotal,
     cashInTotal,
-    voided: orders.length - valid.length,
+    // Anuladas de verdad: `valid` ya excluyó también las cortesías, que no son
+    // órdenes anuladas y contarlas aquí sería un dato falso.
+    voided: orders.filter((o) => o.voided).length,
+    courtesy: courtesyFromOrders(orders),
   };
 }
 
@@ -89,7 +94,8 @@ export function shiftsInRange(shiftHistory, from, to) {
 // de órdenes/gastos (ya no se pueden reabrir ni reimprimir).
 export function compactShift(s) {
   const all = s.orders || [];
-  const valid = all.filter((o) => !o.voided);
+  const cortesias = courtesyFromOrders(all);
+  const valid = all.filter((o) => !o.voided && !esCortesia(o.payment));
   let sales = 0,
     tips = 0,
     cash = 0,
@@ -113,7 +119,13 @@ export function compactShift(s) {
   return {
     ...s,
     compacted: true,
-    totals: { total, sales, count: valid.length, tips, cash, card, items, expensesTotal, cashInTotal, voided: all.length - valid.length },
+    totals: {
+      total, sales, count: valid.length, tips, cash, card, items, expensesTotal, cashInTotal,
+      voided: all.filter((o) => o.voided).length,
+      // Se conservan porque al compactar se tiran las órdenes: sin esto, lo
+      // regalado al personal de ese turno desaparecería sin dejar rastro.
+      cortesias,
+    },
     orders: [],
     expenses: [],
   };
@@ -134,6 +146,12 @@ export function addCompactedKpis(kpis, shiftHistory, from, to) {
     out.card += t.card || 0;
     out.expensesTotal += t.expensesTotal || 0;
     out.voided += t.voided || 0;
+    const c = t.cortesias || {};
+    out.courtesy = {
+      count: (out.courtesy?.count || 0) + (c.count || 0),
+      value: (out.courtesy?.value || 0) + (c.value || 0),
+      cost: (out.courtesy?.cost || 0) + (c.cost || 0),
+    };
   });
   out.avg = out.count ? out.total / out.count : 0;
   return out;

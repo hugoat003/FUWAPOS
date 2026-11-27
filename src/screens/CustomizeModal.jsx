@@ -13,19 +13,21 @@ function Group({ label, children }) {
   );
 }
 
-function OptBtn({ active, label, hint, onClick, color }) {
+function OptBtn({ active, label, hint, onClick, color, disabled }) {
   return (
     <button
       onClick={onClick}
+      disabled={disabled}
       style={{
         padding: "12px 18px",
         minHeight: 48 /* target táctil aunque la opción no tenga hint de precio */,
         borderRadius: 14,
-        cursor: "pointer",
+        cursor: disabled ? "not-allowed" : "pointer",
         fontFamily: "var(--ui)",
         border: "2px solid " + (active ? color || "var(--navy)" : "var(--line)"),
         background: active ? color || "var(--navy)" : "#fff",
         color: active ? "#fff" : "var(--ink)",
+        opacity: disabled ? 0.4 : 1,
         fontWeight: 800,
         fontSize: 15,
         transition: "all .1s ease",
@@ -82,18 +84,20 @@ export function CustomizeModal({ product, cat, modGroupsMap, initialLine, onClos
     Object.entries(single).forEach(([gid, opt]) => {
       if (opt && opt.delta !== undefined) arr.push({ group: gid, name: opt.name, delta: opt.delta });
     });
-    Object.values(multi).forEach((opts) => Object.values(opts).forEach((o) => arr.push({ group: "extras", name: o.name, delta: o.delta })));
+    Object.entries(multi).forEach(([gid, opts]) => Object.values(opts).forEach((o) => arr.push({ group: gid, name: o.name, delta: o.delta })));
     return arr;
   }, [single, multi]);
 
   let unit = product.price + (size ? size.delta : 0);
   chosenMods.forEach((m) => (unit += m.delta));
 
-  function toggleMulti(gid, opt) {
+  function toggleMulti(gid, opt, max) {
     setMulti((prev) => {
       const grp = { ...(prev[gid] || {}) };
       if (grp[opt.name]) delete grp[opt.name];
-      else grp[opt.name] = opt;
+      // Al llegar al tope, el toque se ignora: es más claro que el botón se
+      // vea deshabilitado a que el POS reemplace en silencio otra elección.
+      else if (!max || Object.keys(grp).length < max) grp[opt.name] = opt;
       return { ...prev, [gid]: grp };
     });
   }
@@ -145,26 +149,31 @@ export function CustomizeModal({ product, cat, modGroupsMap, initialLine, onClos
               </div>
             </Group>
           )}
-          {modGroups.map((g) => (
-            <Group key={g.id} label={g.label}>
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-                {g.options.map((o) => {
-                  const isMulti = g.type === "multi";
-                  const active = isMulti ? !!(multi[g.id] && multi[g.id][o.name]) : single[g.id] && single[g.id].name === o.name;
-                  return (
-                    <OptBtn
-                      key={o.name}
-                      active={active}
-                      color={cat.ink}
-                      onClick={() => (isMulti ? toggleMulti(g.id, o) : setSingle((p) => ({ ...p, [g.id]: o })))}
-                      label={o.name}
-                      hint={o.delta > 0 ? "+" + money(o.delta) : ""}
-                    />
-                  );
-                })}
-              </div>
-            </Group>
-          ))}
+          {modGroups.map((g) => {
+            const isMulti = g.type === "multi";
+            const picked = isMulti ? Object.keys(multi[g.id] || {}).length : 0;
+            const full = isMulti && g.max > 0 && picked >= g.max;
+            return (
+              <Group key={g.id} label={isMulti && g.max > 0 ? `${g.label} · ${picked}/${g.max}` : g.label}>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                  {g.options.map((o) => {
+                    const active = isMulti ? !!(multi[g.id] && multi[g.id][o.name]) : single[g.id] && single[g.id].name === o.name;
+                    return (
+                      <OptBtn
+                        key={o.name}
+                        active={active}
+                        color={cat.ink}
+                        disabled={full && !active}
+                        onClick={() => (isMulti ? toggleMulti(g.id, o, g.max) : setSingle((p) => ({ ...p, [g.id]: o })))}
+                        label={o.name}
+                        hint={o.delta > 0 ? "+" + money(o.delta) : ""}
+                      />
+                    );
+                  })}
+                </div>
+              </Group>
+            );
+          })}
           <Group label="Nota para barra / cocina">
             <textarea
               value={note}

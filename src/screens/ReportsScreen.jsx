@@ -85,7 +85,7 @@ export function ReportsScreen({ orders, expenses = [], shiftHistory = [], menu =
   }, [fromStr, toStr, orders, expenses, shiftHistory, menu, mods, ingredients]);
 
   const periodLabel = PRESETS.find((p) => p.id === preset).label;
-  const empty = !rangeOk || (kpis.count === 0 && kpis.voided === 0 && shifts.length === 0);
+  const empty = !rangeOk || (kpis.count === 0 && kpis.voided === 0 && shifts.length === 0 && !kpis.courtesy?.count);
 
   // jsPDF se carga bajo demanda (import dinámico) para no engordar el bundle inicial.
   async function onDownload() {
@@ -165,6 +165,11 @@ export function ReportsScreen({ orders, expenses = [], shiftHistory = [], menu =
             <Kpi icon="note" label="Gastos" value={money(kpis.expensesTotal)} />
             <Kpi icon="cash" label="Efectivo" value={money(kpis.cash)} />
             <Kpi icon="card" label="Tarjeta" value={money(kpis.card)} />
+            {/* Solo aparece si hubo. El desglose completo está en la tarjeta de
+                ganancia neta, donde se ve como parte del costo. */}
+            {kpis.courtesy?.count > 0 && (
+              <Kpi icon="users" label={`Cortesías · ${money(kpis.courtesy.value)} en carta`} value={money(kpis.courtesy.cost)} />
+            )}
           </div>
 
           {/* ---- ganancia neta ---- */}

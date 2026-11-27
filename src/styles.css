@@ -178,6 +178,18 @@ textarea:focus {
   }
 }
 
+/* Carrusel de categorías (Tomar orden): scroll horizontal por arrastre, sin
+   la barra de scroll nativa a la vista — la pill cortada en el borde ya avisa
+   que hay más categorías, la barra solo estorbaría. */
+.fuwa-cat-scroll {
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.fuwa-cat-scroll::-webkit-scrollbar {
+  display: none;
+}
+
 @keyframes fuwaShake {
   0%,
   100% {

@@ -143,7 +143,9 @@ export const SIZES_BEBIDA = [
    que el sistema creyera que la línea está costeada y reportara un costo casi
    cero como si fuera exacto. Sin receta en ningún lado, la app avisa
    honestamente "vendido sin receta cargada". */
-const M = (id, label, options, type = "single") => ({ id, label, type, required: false, options });
+// `max` sólo aplica a grupos "multi": cuántas opciones puede elegir el
+// cliente como máximo (ej. "Elige 3 toppings" → max: 3). null = sin límite.
+const M = (id, label, options, type = "single", max = null) => ({ id, label, type, required: false, options, max });
 const O = (name, delta = 0) => ({ name, delta });
 
 const TOPPINGS = [
@@ -156,6 +158,7 @@ const MOD_LECHE = {
   label: "Leche",
   type: "single",
   required: false,
+  max: null,
   options: [
     { name: "Entera", delta: 0 },
     /* Deslactosada sin recargo: la carta impresa no le pone precio, y cobrar
@@ -196,15 +199,15 @@ export const MOD_GROUPS = {
   ]),
 
   // --- bowls y waffles ---
-  toppings2: M("toppings2", "Elige 2 toppings", TOPPINGS, "multi"),
-  toppings3: M("toppings3", "Elige 3 toppings", TOPPINGS, "multi"),
+  toppings2: M("toppings2", "Elige 2 toppings", TOPPINGS, "multi", 2),
+  toppings3: M("toppings3", "Elige 3 toppings", TOPPINGS, "multi", 3),
   nutella: M("nutella", "Extra", [O("Con nutella", 3)], "multi"),
   miel: M("miel", "Endulzante", [O("Miel de abeja"), O("Maple")]),
   base_waffle: M("base_waffle", "Base", [O("2 waffles"), O("3 pancakes")]),
   toppings_waffle: M("toppings_waffle", "Elige 3 toppings", [
     O("Fresas"), O("Helado"), O("Crema batida"), O("Papaya"), O("Banano"),
     O("Chispas"), O("Oreo"), O("Granola"), O("Chía"), O("Pecanas"),
-  ], "multi"),
+  ], "multi", 3),
   relleno: M("relleno", "Elige un relleno", [
     O("Dulce de leche"), O("Leche condensada"), O("Nutella"),
     O("Jalea de mora"), O("Maple"), O("Miel de abeja"),

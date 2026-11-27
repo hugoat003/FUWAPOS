@@ -12,14 +12,23 @@ const ROJO = "oklch(0.5 0.16 25)";
 const VERDE = "oklch(0.45 0.11 150)";
 
 export function ProfitCard({ profit, porDia, hint, turnosSinDetalle = 0 }) {
-  const { revenue, cogs, expenses, net, margin, linesSinReceta } = profit;
+  const { revenue, cogs, expenses, net, margin, linesSinReceta, courtesy } = profit;
   const positivo = net >= 0;
+  const cortesias = courtesy || { count: 0, value: 0, cost: 0 };
 
   return (
     <DashCard title="Ganancia neta" hint={hint}>
       <div style={{ marginTop: 4 }}>
         <BreakdownRow label="Ingresos por ventas" hint="sin propina" value={money(revenue)} />
         <BreakdownRow label="− Costo de ingredientes" value={money(cogs)} tone={cogs > 0 ? ROJO : undefined} />
+        {/* Sangrado bajo el costo porque no es otro renglón: es una PARTE del
+            de arriba. Sin esto, un mes con mucho consumo de personal sale con
+            el costo de ventas inflado y sin explicación a la vista. */}
+        {cortesias.count > 0 && (
+          <div style={{ paddingLeft: 14 }}>
+            <BreakdownRow label="de eso, cortesías al personal" hint={`${cortesias.count} · ${money(cortesias.value)} en carta`} value={money(cortesias.cost)} />
+          </div>
+        )}
         <BreakdownRow label="− Gastos" value={money(expenses)} tone={expenses > 0 ? ROJO : undefined} />
         <div style={{ borderTop: "1.5px dashed var(--line)", marginTop: 6, paddingTop: 8 }}>
           <BreakdownRow

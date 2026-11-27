@@ -10,7 +10,7 @@
 import { useState } from "react";
 import { Btn } from "../components/ui.jsx";
 import { Icon } from "../components/Icon.jsx";
-import { money, cashFromOrders, cardFromOrders, cashMovesFromExpenses } from "../lib/format.js";
+import { money, cashFromOrders, cardFromOrders, cashMovesFromExpenses, courtesyFromOrders, esCortesia } from "../lib/format.js";
 
 function Row({ label, value, strong, tone }) {
   return (
@@ -49,9 +49,10 @@ export function CloseShiftScreen({ shiftOpen, openingCash, orders, expenses, onC
     );
   }
 
-  const validOrders = orders.filter((o) => !o.voided);
+  const validOrders = orders.filter((o) => !o.voided && !esCortesia(o.payment));
   const cashSales = cashFromOrders(orders);
   const cardSales = cardFromOrders(orders);
+  const cortesias = courtesyFromOrders(orders);
   const { cashExpenses, cashIn } = cashMovesFromExpenses(expenses);
   const expected = openingCash + cashSales + cashIn - cashExpenses;
   const diff = (parseFloat(counted) || 0) - expected;
@@ -104,6 +105,23 @@ export function CloseShiftScreen({ shiftOpen, openingCash, orders, expenses, onC
             No entra en el efectivo esperado: es solo para cuadrar contra el datáfono.
           </div>
         </div>
+
+        {/* Cortesías: tampoco tocan el arqueo —no entró ni salió un billete—
+            pero es el momento en que alguien puede notar que se regaló de más,
+            así que el número tiene que estar delante de quien cierra. */}
+        {cortesias.count > 0 && (
+          <div style={{ background: "#fff", border: "2px solid var(--line)", borderRadius: "var(--r)", padding: "16px 22px", marginTop: 14 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 8 }}>
+              <Icon name="users" size={17} color="var(--muted)" />
+              <span style={{ ...labelStyle, marginBottom: 0 }}>Cortesías al personal</span>
+            </div>
+            <Row label={`${cortesias.count} ${cortesias.count === 1 ? "orden regalada" : "órdenes regaladas"}`} value={money(cortesias.value) + " en carta"} />
+            <Row label="Costo en ingredientes" value={money(cortesias.cost)} strong />
+            <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 6, lineHeight: 1.45 }}>
+              No mueven la caja. El inventario ya se descontó y el costo cuenta en la ganancia neta.
+            </div>
+          </div>
+        )}
 
         {/* Traspaso al siguiente turno. */}
         <div style={{ background: "#fff", border: "2px solid var(--line)", borderRadius: "var(--r)", padding: "18px 22px", marginTop: 14 }}>

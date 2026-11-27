@@ -1,11 +1,11 @@
 /* FUWA POS — historial: órdenes del turno actual + turnos anteriores archivados. */
 import { useState } from "react";
 import { Icon } from "../components/Icon.jsx";
-import { money, lineTotal } from "../lib/format.js";
+import { money, lineTotal, methodLabel, esCortesia } from "../lib/format.js";
 
 function payLabel(p) {
   if (p.split) return "Mixto";
-  return p.method === "efectivo" ? "Efectivo" : "Tarjeta";
+  return methodLabel(p.method);
 }
 
 function OrderRow({ order: o, isOpen, onToggle, onVoid, onReprint }) {
@@ -16,7 +16,7 @@ function OrderRow({ order: o, isOpen, onToggle, onVoid, onReprint }) {
         style={{ width: "100%", display: "flex", alignItems: "center", gap: 16, padding: "16px 20px", background: "none", border: "none", cursor: "pointer", textAlign: "left", fontFamily: "var(--ui)" }}
       >
         <div style={{ width: 46, height: 46, borderRadius: 12, background: "var(--cream)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--navy)", flexShrink: 0 }}>
-          <Icon name={o.payment.split ? "users" : o.payment.method === "efectivo" ? "cash" : "card"} size={22} />
+          <Icon name={o.payment.split || esCortesia(o.payment) ? "users" : o.payment.method === "efectivo" ? "cash" : "card"} size={22} />
         </div>
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 800, fontSize: 16, color: "var(--ink)", textDecoration: o.voided ? "line-through" : "none" }}>
@@ -32,7 +32,16 @@ function OrderRow({ order: o, isOpen, onToggle, onVoid, onReprint }) {
             {o.cashier ? " · " + o.cashier : ""}
           </div>
         </div>
-        <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 19, color: "var(--navy)" }}>{money(o.payment.total)}</div>
+        {/* Una cortesía cobró cero; enseñar "Q0.00" en la columna de importes la
+            hace indistinguible de un error. Lo que la describe es lo que valía. */}
+        {esCortesia(o.payment) ? (
+          <div style={{ textAlign: "right" }}>
+            <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 15, color: "oklch(0.45 0.14 300)" }}>Cortesía</div>
+            <div style={{ fontSize: 12.5, color: "var(--muted)", fontWeight: 700 }}>{money(o.payment.courtesy?.value || 0)} en carta</div>
+          </div>
+        ) : (
+          <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 19, color: "var(--navy)" }}>{money(o.payment.total)}</div>
+        )}
         <span style={{ color: "var(--muted)", transform: isOpen ? "rotate(90deg)" : "none", transition: "transform .15s ease" }}>
           <Icon name="back" size={20} style={{ transform: "scaleX(-1)" }} />
         </span>
@@ -61,7 +70,12 @@ function OrderRow({ order: o, isOpen, onToggle, onVoid, onReprint }) {
           })}
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: 10, fontSize: 14, color: "var(--muted)", gap: 12, flexWrap: "wrap" }}>
             <span>
-              {o.payment.split ? (
+              {esCortesia(o.payment) ? (
+                <>
+                  Cortesía al personal: <b style={{ color: "oklch(0.45 0.14 300)" }}>{o.payment.courtesy?.note || "sin nota"}</b> · costó{" "}
+                  {money(o.payment.courtesy?.cost || 0)} en ingredientes
+                </>
+              ) : o.payment.split ? (
                 <>
                   Pago dividido: {o.payment.parts.map((p, i) => `P${i + 1} ${p.method === "efectivo" ? "efectivo" : "tarjeta"} ${money(p.total)}`).join(" · ")}
                 </>
@@ -186,7 +200,12 @@ export function HistoryScreen({ orders, shiftHistory = [], onVoid, onReprint, on
     <div style={{ height: "100%", display: "flex", flexDirection: "column", minHeight: 0 }}>
       <div style={{ padding: "22px 32px 14px", flexShrink: 0 }}>
         <h1 style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 28, color: "var(--navy)", margin: "0 0 4px" }}>Historial</h1>
-        <p style={{ color: "var(--muted)", margin: 0, fontSize: 15 }}>{orders.length} órdenes en el turno actual · {shiftHistory.length} turnos archivados.</p>
+        {/* Sin turnos archivados no se anuncia "0 turnos": para un cajero, que
+            nunca los recibe, sería contarle algo que no existe para él. */}
+        <p style={{ color: "var(--muted)", margin: 0, fontSize: 15 }}>
+          {orders.length} órdenes en el turno actual
+          {shiftHistory.length > 0 ? ` · ${shiftHistory.length} turnos archivados.` : "."}
+        </p>
       </div>
       <div style={{ flex: 1, overflowY: "auto", padding: "8px 32px 32px" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 18, maxWidth: 760 }}>

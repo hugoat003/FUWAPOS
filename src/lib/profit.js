@@ -14,6 +14,7 @@
       esa línea cuenta como costo desconocido. No se asume cero en silencio:
       `linesSinReceta` lo reporta para que la pantalla lo advierta. */
 import { lineConsumption, lineCost } from "./recipe.js";
+import { courtesyFromOrders } from "./format.js";
 
 // Los helpers de recipe.js esperan un objeto plano {id: ingrediente}.
 export function byId(ingredients) {
@@ -51,7 +52,13 @@ const r2 = (n) => Math.round(n * 100) / 100;
    gastos   = Σ gastos del turno, SOLO salidas
 
    Las entradas de dinero a caja (aportes, reembolsos) no son ventas: mueven el
-   efectivo del arqueo pero no entran en la ganancia. */
+   efectivo del arqueo pero no entran en la ganancia.
+
+   La cortesía al personal entra por su lado del balance y no por el otro: suma
+   al costo (el producto se consumió de verdad) y no suma a los ingresos. No se
+   descuenta además su precio de carta: una venta que no ocurrió no es dinero
+   perdido, es dinero que nunca existió, y restarlo contaría el regalo dos
+   veces. Lo que sí se devuelve aparte es cuánto fue, para poder mirarlo. */
 export function computeProfit(orders, expenses, menu, modGroups, ingredients) {
   const ingById = byId(ingredients);
   let revenue = 0;
@@ -78,6 +85,8 @@ export function computeProfit(orders, expenses, menu, modGroups, ingredients) {
     net: r2(net),
     margin: revenue > 0 ? net / revenue : 0,
     linesSinReceta,
+    // {count, value, cost}: cuánto de ese `cogs` se fue en cortesías.
+    courtesy: courtesyFromOrders(orders),
   };
 }
 

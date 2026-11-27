@@ -45,6 +45,9 @@ export function downloadReportPdf({ periodLabel, from, to, kpis, shifts, profit 
       ["Efectivo", money(kpis.cash)],
       ["Tarjeta", money(kpis.card)],
       ...(kpis.voided ? [["Órdenes anuladas", String(kpis.voided)]] : []),
+      ...(kpis.courtesy?.count
+        ? [[`Cortesías al personal (${kpis.courtesy.count} · ${money(kpis.courtesy.value)} en carta)`, money(kpis.courtesy.cost)]]
+        : []),
     ],
     theme: "grid",
     headStyles: { fillColor: NAVY, fontStyle: "bold" },
@@ -69,6 +72,11 @@ export function downloadReportPdf({ periodLabel, from, to, kpis, shifts, profit 
         ["Gastos", "-" + money(profit.expenses)],
         [profit.net >= 0 ? "Ganancia neta" : "Pérdida", money(Math.abs(profit.net))],
         ["Margen sobre ventas", profit.revenue > 0 ? (profit.margin * 100).toFixed(1) + "%" : "-"],
+        /* Al final a propósito: el didParseCell de abajo resalta la fila 3 por
+           índice, y meter una fila antes movería el color a otra cifra. */
+        ...(profit.courtesy?.count
+          ? [["  de ese costo, cortesias al personal", money(profit.courtesy.cost)]]
+          : []),
       ],
       theme: "grid",
       headStyles: { fillColor: NAVY, fontStyle: "bold" },

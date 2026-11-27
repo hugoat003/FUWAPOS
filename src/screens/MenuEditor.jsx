@@ -5,12 +5,34 @@ import { Btn, Pill, overlay, sheet, iconBtn } from "../components/ui.jsx";
 import { money } from "../lib/format.js";
 import { SIZES_BEBIDA, catColors } from "../data.js";
 import { productCost } from "../lib/recipe.js";
+import { DEFAULT_STATION } from "../lib/stations.js";
 
-const MOD_LIST = [
-  { id: "leche", label: "Leche" },
-  { id: "azucar", label: "Nivel de azúcar" },
-  { id: "extras", label: "Extras" },
-];
+/* Selector de dónde se prepara algo.
+
+   No es cosmético: cocina escupe un papel en la plancha y barra pinta el
+   tablero del barista. Mandar comida a barra se ve en pantalla y alguien
+   reacciona; mandar una bebida a cocina la imprime en un cuarto donde puede
+   que no haya nadie mirando.
+
+   `inherit` solo lo usan los grupos de opciones, que por defecto se preparan
+   donde se prepare el producto. Una categoría siempre tiene destino propio. */
+function StationPicker({ value, onChange, inherit }) {
+  const actual = value === "cocina" || value === "barra" ? value : null;
+  const opciones = [
+    ...(inherit ? [{ v: null, label: inherit }] : []),
+    { v: "cocina", label: "🍳 Cocina" },
+    { v: "barra", label: "☕ Barra" },
+  ];
+  return (
+    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+      {opciones.map((o) => (
+        <Pill key={o.label} active={actual === o.v} onClick={() => onChange(o.v)} style={{ fontSize: 12.5, padding: "6px 12px" }}>
+          {o.label}
+        </Pill>
+      ))}
+    </div>
+  );
+}
 
 // Descarta filas a medio escribir (sin ingrediente o en cero) al guardar.
 const cleanRecipe = (rows) =>
@@ -120,15 +142,45 @@ function RecipeEditor({ value, onChange, ingredients, allowNegative, compact, em
   );
 }
 
+/* Lo que consume EN TOTAL un tamaño: receta base + su ajuste.
+
+   El ajuste se captura como lo que se SUMA, pero es fácil escribir el total
+   ("el de 12 onz lleva 270 ml") y entonces el sistema descuenta base + 270.
+   Ver aquí el resultado final es lo que hace evidente el error: un vaso de
+   12 onz no puede llevar 500 ml de leche. */
+function SizeTotal({ base, extra, ingById }) {
+  if (!(extra || []).some((r) => r.id && parseFloat(r.qty))) return null;
+  const acc = new Map();
+  for (const r of [...(base || []), ...(extra || [])]) {
+    const q = parseFloat(r.qty) || 0;
+    if (r.id && q) acc.set(r.id, (acc.get(r.id) || 0) + q);
+  }
+  const rows = [...acc.entries()].filter(([, q]) => Math.abs(q) > 1e-9);
+  return (
+    <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px dashed var(--line)", fontSize: 12.5, color: "var(--muted)", lineHeight: 1.5 }}>
+      <b>Total que se descuenta:</b>{" "}
+      {rows.map(([id, q], i) => {
+        const ing = ingById[id];
+        return (
+          <span key={id} style={{ color: q < 0 ? "oklch(0.5 0.16 25)" : "var(--ink)", fontWeight: 700 }}>
+            {i ? " · " : ""}
+            {ing ? ing.name : "(eliminado)"} {Math.round(q * 1000) / 1000} {ing ? ing.unit : ""}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 // ---------- Formulario de producto ----------
-function ProductForm({ initial, cats, ingredients, onCancel, onSave, onDelete }) {
+function ProductForm({ initial, cats, ingredients, mods, onCancel, onSave, onDelete }) {
   const [name, setName] = useState(initial.name || "");
   const [cat, setCat] = useState(initial.cat || cats[0].id);
   const [price, setPrice] = useState(initial.price != null ? String(initial.price) : "");
   const [desc, setDesc] = useState(initial.desc || "");
   const [hasSizes, setHasSizes] = useState(!!initial.sizes);
   const [sizes, setSizes] = useState(() => (initial.sizes ? initial.sizes.map((s) => ({ ...s })) : SIZES_BEBIDA.map((s) => ({ ...s }))));
-  const [mods, setMods] = useState(initial.mods || []);
+  const [selectedMods, setSelectedMods] = useState(initial.mods || []);
   const [icon, setIcon] = useState(initial.icon || "");
   const [image, setImage] = useState(initial.image || "");
   const [recipe, setRecipe] = useState(() => (initial.recipe || []).map((r) => ({ ...r })));
@@ -141,7 +193,7 @@ function ProductForm({ initial, cats, ingredients, onCancel, onSave, onDelete })
   const marginPct = priceNum > 0 ? Math.round(((priceNum - cost) / priceNum) * 100) : 0;
 
   function toggleMod(id) {
-    setMods((m) => (m.includes(id) ? m.filter((x) => x !== id) : [...m, id]));
+    setSelectedMods((m) => (m.includes(id) ? m.filter((x) => x !== id) : [...m, id]));
   }
   function setSize(i, field, value) {
     setSizes((prev) => prev.map((s, idx) => (idx === i ? { ...s, [field]: field === "delta" ? Math.round((parseFloat(value) || 0) * 100) / 100 : value } : s)));
@@ -189,7 +241,7 @@ function ProductForm({ initial, cats, ingredients, onCancel, onSave, onDelete })
       price: Math.round(parseFloat(price) * 100) / 100,
       desc: desc.trim(),
       sizes: hasSizes ? sizes.map((s) => ({ name: s.name.trim() || "Tamaño", delta: s.delta, recipe: cleanRecipe(s.recipe) })) : null,
-      mods,
+      mods: selectedMods,
       recipe: cleanRecipe(recipe),
       icon: icon.trim() || null,
       image: image || null,
@@ -303,9 +355,14 @@ function ProductForm({ initial, cats, ingredients, onCancel, onSave, onDelete })
 
           <Field label="Modificadores disponibles">
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {MOD_LIST.map((m) => (
-                <CheckRow key={m.id} checked={mods.includes(m.id)} onChange={() => toggleMod(m.id)} label={m.label} />
+              {Object.values(mods).map((g) => (
+                <CheckRow key={g.id} checked={selectedMods.includes(g.id)} onChange={() => toggleMod(g.id)} label={g.label} />
               ))}
+              {Object.keys(mods).length === 0 && (
+                <div style={{ fontSize: 13, color: "var(--muted)" }}>
+                  Aún no hay grupos de opciones. Crea uno en la pestaña "Leche, azúcar y extras".
+                </div>
+              )}
             </div>
           </Field>
 
@@ -327,7 +384,7 @@ function ProductForm({ initial, cats, ingredients, onCancel, onSave, onDelete })
 
           {/* Ajuste de receta por tamaño: Grande lleva más, Chico menos. */}
           {hasSizes && ingredients.length > 0 && (
-            <Field label="Ajuste de receta por tamaño" hint="Cuánto SUMA o RESTA cada tamaño sobre la receta base. Usa negativos para el tamaño chico.">
+            <Field label="Ajuste de receta por tamaño (lo que se SUMA a la receta base, no el total)">
               <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 {sizes.map((s, i) => (
                   <div key={i} style={{ border: "2px solid var(--line)", borderRadius: 12, padding: "10px 14px 12px" }}>
@@ -340,6 +397,7 @@ function ProductForm({ initial, cats, ingredients, onCancel, onSave, onDelete })
                       compact
                       empty="Sin ajuste: consume lo mismo que la receta base."
                     />
+                    <SizeTotal base={recipe} extra={s.recipe} ingById={ingById} />
                   </div>
                 ))}
               </div>
@@ -365,12 +423,43 @@ function ProductForm({ initial, cats, ingredients, onCancel, onSave, onDelete })
   );
 }
 
-// ---------- Editor de modificadores (leche, azúcar, extras) ----------
-function ModifiersEditor({ mods, setMods, ingredients = [] }) {
-  const order = ["leche", "azucar", "extras"];
-  const typeLabel = { single: "El cliente elige una opción", multi: "El cliente puede elegir varias" };
+// ---------- Editor de modificadores (grupos de opciones compartidos por todo el menú) ----------
+function ModifiersEditor({ mods, setMods, ingredients = [], menu = [] }) {
+  const groupIds = Object.keys(mods);
   const [openOpt, setOpenOpt] = useState(null); // "grupo:indice" con la receta desplegada
 
+  function renameGroup(gid, label) {
+    setMods((prev) => ({ ...prev, [gid]: { ...prev[gid], label } }));
+  }
+  function setGroupType(gid, type) {
+    setMods((prev) => ({ ...prev, [gid]: { ...prev[gid], type, max: type === "multi" ? prev[gid].max || null : null } }));
+  }
+  function setGroupMax(gid, value) {
+    const n = parseInt(String(value).replace(/[^0-9]/g, ""), 10);
+    setMods((prev) => ({ ...prev, [gid]: { ...prev[gid], max: n > 0 ? n : null } }));
+  }
+  /* Desvía las opciones de este grupo a la otra estación. `null` las deja donde
+     se prepare el producto, que es lo normal: los huevos al gusto los hace
+     quien hace el desayuno. Marcarlo es para lo que de verdad cambia de manos,
+     como el café que viene incluido con el desayuno. */
+  function setGroupStation(gid, station) {
+    setMods((prev) => ({ ...prev, [gid]: { ...prev[gid], station } }));
+  }
+  function addGroup() {
+    const id = "m_" + Date.now().toString(36);
+    setMods((prev) => ({ ...prev, [id]: { id, label: "Nuevo grupo", type: "single", required: false, max: null, station: null, options: [{ name: "Nueva opción", delta: 0 }] } }));
+  }
+  function deleteGroup(gid) {
+    if (menu.some((p) => (p.mods || []).includes(gid))) {
+      window.alert("No puedes eliminar un grupo que algún producto todavía usa. Quítalo de esos productos primero.");
+      return;
+    }
+    setMods((prev) => {
+      const next = { ...prev };
+      delete next[gid];
+      return next;
+    });
+  }
   function setOptRecipe(gid, i, patch) {
     setMods((prev) => ({
       ...prev,
@@ -401,14 +490,55 @@ function ModifiersEditor({ mods, setMods, ingredients = [] }) {
         </span>
         Define cuánto se cobra de más por cada opción. <b>+Q0.00</b> = sin costo adicional. Estos precios aplican a todos los productos que usen la opción.
       </div>
-      {order.map((gid) => {
+      {groupIds.map((gid) => {
         const g = mods[gid];
-        if (!g) return null;
         return (
           <div key={gid} style={{ background: "#fff", border: "2px solid var(--line)", borderRadius: "var(--r)", overflow: "hidden" }}>
-            <div style={{ padding: "16px 20px", borderBottom: "2px solid var(--line)" }}>
-              <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 18, color: "var(--navy)" }}>{g.label}</div>
-              <div style={{ fontSize: 13, color: "var(--muted)" }}>{typeLabel[g.type]}</div>
+            <div style={{ padding: "16px 20px", borderBottom: "2px solid var(--line)", display: "flex", alignItems: "flex-start", gap: 14 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <input
+                  value={g.label}
+                  onChange={(e) => renameGroup(gid, e.target.value)}
+                  style={{ ...inp, fontFamily: "var(--display)", fontWeight: 800, fontSize: 18, color: "var(--navy)", padding: "6px 10px", marginBottom: 8 }}
+                />
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <Pill active={g.type !== "multi"} onClick={() => setGroupType(gid, "single")} style={{ fontSize: 12.5, padding: "6px 12px" }}>
+                    El cliente elige una opción
+                  </Pill>
+                  <Pill active={g.type === "multi"} onClick={() => setGroupType(gid, "multi")} style={{ fontSize: 12.5, padding: "6px 12px" }}>
+                    El cliente puede elegir varias
+                  </Pill>
+                  {g.type === "multi" && (
+                    <label style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12.5, fontWeight: 800, color: "var(--muted)" }}>
+                      Máximo
+                      <input
+                        value={g.max || ""}
+                        onChange={(e) => setGroupMax(gid, e.target.value)}
+                        inputMode="numeric"
+                        placeholder="∞"
+                        title="Cuántas opciones puede elegir el cliente. Vacío = sin límite."
+                        style={{ ...inp, width: 64, padding: "6px 8px", textAlign: "center", fontFamily: "var(--display)", fontWeight: 800 }}
+                      />
+                    </label>
+                  )}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 10 }}>
+                  <span style={{ fontSize: 11.5, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: 0.6 }}>
+                    Quién lo prepara
+                  </span>
+                  <StationPicker value={g.station} onChange={(s) => setGroupStation(gid, s)} inherit="Igual que el producto" />
+                </div>
+                {(g.station === "barra" || g.station === "cocina") && (
+                  <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 7, lineHeight: 1.45 }}>
+                    Estas opciones se separan del plato y salen aparte
+                    {g.station === "barra" ? " en el tablero de barra" : " en la comanda de cocina"}, con el nombre del
+                    producto al que acompañan. El precio y el ticket del cliente no cambian.
+                  </div>
+                )}
+              </div>
+              <button onClick={() => deleteGroup(gid)} title="Eliminar grupo" style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: 6, display: "flex", flexShrink: 0 }}>
+                <Icon name="trash" size={18} />
+              </button>
             </div>
             <div style={{ padding: "6px 20px 16px" }}>
               <div style={{ display: "flex", gap: 10, padding: "8px 0 4px", fontSize: 11.5, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: 0.6 }}>
@@ -480,6 +610,24 @@ function ModifiersEditor({ mods, setMods, ingredients = [] }) {
                             <div style={{ fontSize: 12, color: "var(--muted)", width: "100%", lineHeight: 1.4 }}>
                               Cambia <b>toda</b> la cantidad que el producto lleve del primero por el segundo, sea 120 o 180 ml.
                             </div>
+                            {(() => {
+                              /* Un reemplazo cuyo "de" no está en la receta no hace nada,
+                                 en silencio: se sigue descontando el ingrediente original
+                                 y el nuevo nunca baja. Pasó con Almendra, que reemplazaba
+                                 la leche entera en productos hechos con deslactosada. */
+                              const usan = menu.filter((p) => (p.mods || []).includes(gid));
+                              const sinEfecto = usan.filter(
+                                (p) => ![...(p.recipe || []), ...(p.sizes || []).flatMap((s) => s.recipe || [])].some((r) => r.id === o.swap.from)
+                              );
+                              if (!sinEfecto.length) return null;
+                              return (
+                                <div style={{ width: "100%", fontSize: 12.5, lineHeight: 1.45, color: "oklch(0.45 0.16 25)", background: "oklch(0.96 0.03 25)", borderRadius: 10, padding: "8px 10px" }}>
+                                  ⚠ En {sinEfecto.length} de {usan.length} productos que usan este grupo, la receta no lleva el ingrediente de origen, así que este reemplazo <b>no descuenta nada</b>:{" "}
+                                  {sinEfecto.slice(0, 6).map((p) => p.name).join(", ")}
+                                  {sinEfecto.length > 6 ? `… (+${sinEfecto.length - 6})` : ""}
+                                </div>
+                              );
+                            })()}
                           </div>
                         ) : (
                           <RecipeEditor
@@ -521,6 +669,12 @@ function ModifiersEditor({ mods, setMods, ingredients = [] }) {
           </div>
         );
       })}
+      <button
+        onClick={addGroup}
+        style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, width: "100%", background: "none", border: "2px dashed var(--line)", borderRadius: "var(--r)", padding: "12px 16px", cursor: "pointer", color: "var(--primary)", fontWeight: 800, fontFamily: "var(--ui)", fontSize: 14.5 }}
+      >
+        <Icon name="plus" size={18} /> Agregar grupo de opciones
+      </button>
     </div>
   );
 }
@@ -541,7 +695,10 @@ function CategoriesEditor({ cats, setCats, counts, onDelete }) {
   }
   function addCat() {
     const hue = 200;
-    setCats((prev) => [...prev, { id: "c_" + Date.now().toString(36), name: "Nueva categoría", icon: "🍽️", hue, ...catColors(hue) }]);
+    /* Nace en barra, igual que asume el servidor para las categorías que ya
+       existían sin destino. Es la opción segura y además la más frecuente en un
+       café; el selector queda a la vista para cambiarla en el acto. */
+    setCats((prev) => [...prev, { id: "c_" + Date.now().toString(36), name: "Nueva categoría", icon: "🍽️", hue, station: DEFAULT_STATION, ...catColors(hue) }]);
   }
 
   return (
@@ -550,22 +707,35 @@ function CategoriesEditor({ cats, setCats, counts, onDelete }) {
         <span style={{ flexShrink: 0 }}>
           <Icon name="note" size={20} />
         </span>
-        Crea y personaliza las categorías del menú. El color se ajusta con el tono; cada categoría usa su propio acento pastel.
+        Crea y personaliza las categorías del menú. El color se ajusta con el tono, y el destino decide si lo que se pida
+        sale impreso en la comanda de cocina o aparece en el tablero de barra.
       </div>
       {cats.map((c) => (
-        <div key={c.id} style={{ background: "#fff", border: "2px solid var(--line)", borderRadius: "var(--r)", padding: "14px 16px", display: "flex", alignItems: "center", gap: 14 }}>
-          <div style={{ width: 52, height: 52, borderRadius: 14, background: c.tint, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, flexShrink: 0 }}>{c.icon}</div>
-          <input value={c.icon} onChange={(e) => setCat(c.id, "icon", e.target.value)} title="Emoji" style={{ ...inp, width: 64, textAlign: "center", fontSize: 20, flexShrink: 0 }} />
-          <input value={c.name} onChange={(e) => setCat(c.id, "name", e.target.value)} style={{ ...inp, flex: 1, minWidth: 0 }} />
-          <div style={{ display: "flex", flexDirection: "column", gap: 2, width: 150, flexShrink: 0 }}>
-            <span style={{ fontSize: 11, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: 0.5 }}>Tono · {c.hue}</span>
-            <input type="range" min={0} max={360} value={c.hue} onChange={(e) => setCat(c.id, "hue", e.target.value)} style={{ width: "100%", accentColor: c.ink }} />
+        <div key={c.id} style={{ background: "#fff", border: "2px solid var(--line)", borderRadius: "var(--r)", padding: "14px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <div style={{ width: 52, height: 52, borderRadius: 14, background: c.tint, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 26, flexShrink: 0 }}>{c.icon}</div>
+            <input value={c.icon} onChange={(e) => setCat(c.id, "icon", e.target.value)} title="Emoji" style={{ ...inp, width: 64, textAlign: "center", fontSize: 20, flexShrink: 0 }} />
+            <input value={c.name} onChange={(e) => setCat(c.id, "name", e.target.value)} style={{ ...inp, flex: 1, minWidth: 0 }} />
+            <div style={{ display: "flex", flexDirection: "column", gap: 2, width: 150, flexShrink: 0 }}>
+              <span style={{ fontSize: 11, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: 0.5 }}>Tono · {c.hue}</span>
+              <input type="range" min={0} max={360} value={c.hue} onChange={(e) => setCat(c.id, "hue", e.target.value)} style={{ width: "100%", accentColor: c.ink }} />
+            </div>
+            <div style={{ width: 54, textAlign: "right", flexShrink: 0 }}>
+              <div style={{ fontSize: 12, color: "var(--muted)", fontWeight: 700 }}>{counts[c.id] || 0} prod.</div>
+              <button onClick={() => onDelete(c.id)} title="Eliminar categoría" style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: 4, display: "inline-flex" }}>
+                <Icon name="trash" size={18} />
+              </button>
+            </div>
           </div>
-          <div style={{ width: 54, textAlign: "right", flexShrink: 0 }}>
-            <div style={{ fontSize: 12, color: "var(--muted)", fontWeight: 700 }}>{counts[c.id] || 0} prod.</div>
-            <button onClick={() => onDelete(c.id)} title="Eliminar categoría" style={{ background: "none", border: "none", cursor: "pointer", color: "var(--muted)", padding: 4, display: "inline-flex" }}>
-              <Icon name="trash" size={18} />
-            </button>
+          {/* Segunda fila: en la primera ya no cabe sin desbordar en tablet. */}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", paddingLeft: 66 }}>
+            <span style={{ fontSize: 11.5, fontWeight: 800, color: "var(--muted)", textTransform: "uppercase", letterSpacing: 0.6 }}>
+              Dónde se prepara
+            </span>
+            <StationPicker value={c.station || DEFAULT_STATION} onChange={(s) => setCat(c.id, "station", s)} />
+            <span style={{ fontSize: 12.5, color: "var(--muted)" }}>
+              {(c.station || DEFAULT_STATION) === "cocina" ? "Se imprime la comanda en cocina" : "Aparece en el tablero de barra"}
+            </span>
           </div>
         </div>
       ))}
@@ -681,7 +851,7 @@ export function MenuEditor({ menu, setMenu, mods, setMods, cats, setCats, ingred
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))", gap: 14 }}>
               {list.map((p) => {
                 const c = catById[p.cat] || cats[0];
-                const opts = [p.sizes && "Tamaños", ...(p.mods || []).map((m) => MOD_LIST.find((x) => x.id === m) && MOD_LIST.find((x) => x.id === m).label)].filter(Boolean);
+                const opts = [p.sizes && "Tamaños", ...(p.mods || []).map((m) => mods[m] && mods[m].label)].filter(Boolean);
                 return (
                   <button
                     key={p.id}
@@ -741,12 +911,12 @@ export function MenuEditor({ menu, setMenu, mods, setMods, cats, setCats, ingred
             {list.length === 0 && <div style={{ textAlign: "center", color: "var(--muted)", padding: 60, fontSize: 16 }}>No hay productos en esta categoría.</div>}
           </>
         ) : tab === "opciones" ? (
-          <ModifiersEditor mods={mods} setMods={setMods} ingredients={ingredients} />
+          <ModifiersEditor mods={mods} setMods={setMods} ingredients={ingredients} menu={menu} />
         ) : (
           <CategoriesEditor cats={cats} setCats={setCats} counts={counts} onDelete={removeCat} />
         )}
       </div>
-      {editing && <ProductForm initial={editing} cats={cats} ingredients={ingredients} onCancel={() => setEditing(null)} onSave={upsert} onDelete={remove} />}
+      {editing && <ProductForm initial={editing} cats={cats} ingredients={ingredients} mods={mods} onCancel={() => setEditing(null)} onSave={upsert} onDelete={remove} />}
     </div>
   );
 }

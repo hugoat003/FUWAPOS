@@ -89,6 +89,18 @@ export class Ticket {
   feed(n = 1) { return this.raw(ESC, 0x64, n); }
   rule(ch = "-") { return this.line(ch.repeat(this.cols)); }
 
+  /* Imagen monocroma vía GS v 0 (raster bit image, modo normal — el que
+     entienden hasta las clonas chinas de la RPT009). `img` es
+     { width, bytesPerRow, height, data }, ver logo.js: el ancho del comando
+     va en BYTES por fila, no en puntos, por eso bytesPerRow es un campo
+     aparte de width. Respeta el align() activo, igual que el texto. */
+  raster({ bytesPerRow, height, data }) {
+    const xL = bytesPerRow & 0xff, xH = (bytesPerRow >> 8) & 0xff;
+    const yL = height & 0xff, yH = (height >> 8) & 0xff;
+    this.raw(GS, 0x76, 0x30, 0x00, xL, xH, yL, yH);
+    return this.bytes(data);
+  }
+
   /* Corta el papel dejando margen para que el corte no se coma la última línea.
      GS V 66 es corte parcial: deja una pestaña que evita que el ticket caiga al
      suelo, que es lo que se quiere en cocina. */
